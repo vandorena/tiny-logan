@@ -55,7 +55,22 @@ if [[ ! -f "$ROOT/venv/.ok" ]]; then
 fi
 PIP=("$ROOT/venv/bin/python" -m pip)
 run "${PIP[@]}" install --quiet --upgrade pip
-run "${PIP[@]}" install --quiet -r "$ROOT/code/ai-toolkit/requirements.txt" "huggingface_hub[cli]"
+# The container has no git, so git+https lines become GitHub zip archives of the same commit
+# (ai-toolkit's only one: diffusers@c943837). requirements.txt is requirements_base.txt + scipy.
+REQ="$ROOT/code/requirements.oscar.txt"
+sed -E 's#^git\+https://github\.com/([^/]+)/([^@]+)\.git@(.+)$#https://github.com/\1/\2/archive/\3.zip#' \
+  "$ROOT/code/ai-toolkit/requirements_base.txt" > "$REQ"
+grep -v '^-r ' "$ROOT/code/ai-toolkit/requirements.txt" >> "$REQ"
+if grep -q '^git+' "$REQ"; then echo "unhandled git+ line in $REQ"; exit 1; fi
+# keep the container's torch: a different torch from PyPI could bring the wrong CUDA build
+CON="$ROOT/code/constraints.oscar.txt"
+run python -c "
+import importlib.metadata as m
+for p in ('torch', 'torchvision', 'torchaudio'):
+    try: print(f'{p}=={m.version(p)}')
+    except m.PackageNotFoundError: pass" > "$CON"
+echo "   keeping: $(tr '\n' ' ' < "$CON")"
+run "${PIP[@]}" install --quiet -r "$REQ" -c "$CON" "huggingface_hub[cli]"
 # make sure the hf command lands in the venv even if huggingface_hub was already in the container
 [[ -x "$ROOT/venv/bin/hf" ]] || run "${PIP[@]}" install --quiet --no-deps --force-reinstall "huggingface_hub[cli]"
 run "$ROOT/venv/bin/python" -c "import torch, diffusers, transformers; print('   ok: torch', torch.__version__, '| diffusers', diffusers.__version__, '| transformers', transformers.__version__)"

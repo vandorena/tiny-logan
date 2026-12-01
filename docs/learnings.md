@@ -59,3 +59,4 @@
 
 - The `pytorch/pytorch` container's Python has no `ensurepip`, so `python -m venv` fails. Make the venv with `--system-site-packages --without-pip` and run `venv/bin/python -m pip` (it borrows the container's pip).
 - Building the SIF from `pytorch:2.13.0-cuda12.6` took about 10 min in a 4-core interact session; the `xattr ... ENOTSUP` warnings are harmless.
+- The container has no `git`. ai-toolkit pins diffusers as `git+https://…@c943837`; `setup_env.sh` rewrites it to the GitHub zip archive of the same commit, and pins torch to the container version with a constraints file.
