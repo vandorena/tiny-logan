@@ -33,7 +33,8 @@ From `sacctmgr show qos`:
 - Turbo training goes through ostris' **training adapter** (`assistant_lora_path`): `ostris/qwen_image_2_turbo_training_adapter/qwen_image_2_turbo_training_adapter_v1.safetensors`.
 - Weights come from the `Comfy-Org/Qwen-Image-2.1` repack (int8 convrot, qtype `convrot8`), read from `MODELS_PATH`. Configs and processor come from `Qwen/Qwen-Image-2.1`. Neither repo is gated; both use the qwen-research licence.
 - Only about 17.5 GB of the 123 GB repack is needed: the turbo DiT int8 (7.26 GB), the Qwen3-VL-8B text encoder int8 (9.35 GB), the VAE (0.68 GB) and the adapter (0.16 GB).
-- Container `pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime`, which **needs NVIDIA driver ≥ 580**. Driver not yet checked (`probe.sh --gpu`). Fallback tag: `2.13.0-cuda12.6-cudnn9-runtime`.
+- GPU probe (job 9871744, gpu1504): NVIDIA A40, **driver 575.57.08**, 46 GB. Compute nodes **reach huggingface.co (200)**.
+- So the container is `pytorch/pytorch:2.13.0-cuda12.6-cudnn9-runtime` (CUDA 13 needs driver ≥ 580). Other node types may run other drivers; CUDA 12.6 runs on any driver ≥ 560.
 - Setup script: `slurm/setup_env.sh`. Login node only; it writes only under `~/scratch/tiny-logan`.
 
 ## Checked against CCV docs (2026-12-01)

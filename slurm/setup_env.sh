@@ -17,8 +17,9 @@ if [[ -z "${SLURM_JOB_ID:-}" ]]; then
   echo "Not inside a Slurm job. Start one first:  interact -n 4 -m 16g -t 2:00:00"; exit 1
 fi
 AITK_COMMIT="e811eda3e4ab1684542eafc63ad3648d8dc532d9"   # ai-toolkit version checked on 2026-12-01
-IMAGE="docker://pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"
-SIF="$ROOT/containers/pytorch-2.13-cu130.sif"
+# CUDA 12.6 build: Oscar GPU driver is 575 (A40, 2026-12-01); CUDA 13 needs >= 580
+IMAGE="docker://pytorch/pytorch:2.13.0-cuda12.6-cudnn9-runtime"
+SIF="$ROOT/containers/pytorch-2.13-cu126.sif"
 
 echo "== 1. folders under $ROOT"
 mkdir -p "$ROOT"/{containers,code,models,hf,data,runs,apptainer_cache,apptainer_tmp}
