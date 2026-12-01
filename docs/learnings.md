@@ -28,3 +28,8 @@
   - The magenta dashes are the same effect. A horizontal tile edge with a height step leaves a gap 3.77 px tall per metre of step.
   - Fix (free): in `clean_render`, set height to sea level inside water polygons, fill the gaps, and don't trust the water texture placement, since it gets pinned anyway. Overlays must project ferries and boats at sea level, not from the height frame. A sea-level occluder plane at render time is an alternative.
   - Debug maps: `data/render/main/relief.png` and `hband.png`.
+- **Water height fixed (sea clamp):**
+  - `render_opts.seaLevel = -28.4` raises any vertex below MSL to MSL, in both the colour and height shaders.
+  - The tile-culling camera is padded 128 px. Without the padding, the raised water came from tiles below the frame that had been culled, leaving a 17-row magenta strip on 135 shots.
+  - Re-rendered 317 shots into `data/render/sea/`. `merge_sea.py` takes only water from them: the large connected below-sea and flat-sea regions, widened by 96 px, with colour feathered 32 px. Road cuts, docks and land keep their original pixels. This also avoids tile LOD varying from run to run.
+  - Result: magenta went from about 2.4% of the worst frames to 629 px on the whole map, all pinholes. All 742 shot borders are still continuous. Originals are in `backups/sea-20261130-231455/`.
