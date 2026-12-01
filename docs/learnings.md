@@ -56,3 +56,6 @@
 - Manual verdicts live in `pipeline/teacher/manual_review.json` and override the automatic checks.
 - **Land added in water** (Tobin Bridge frame: a parking lot by the pier). A colour- and height-based water mask can't catch it: it covers only part of the dark Mystic River and flags breaking waves as "land". A future check should rasterise the OSM water polygons per frame, the same mask the sampler needs for water pinning.
 - **Land cover flips** (Winthrop beach frame): sand painted as grass, and the wide wet-sand band painted as water, which moves the shoreline landward. Wet sand at mid-tide is a Logan-specific risk. The OSM water and coastline check should catch the shoreline part. A coarse sand/grass/water class comparison could catch the rest.
+
+- The `pytorch/pytorch` container's Python has no `ensurepip`, so `python -m venv` fails. Make the venv with `--system-site-packages --without-pip` and run `venv/bin/python -m pip` (it borrows the container's pip).
+- Building the SIF from `pytorch:2.13.0-cuda12.6` took about 10 min in a 4-core interact session; the `xattr ... ENOTSUP` warnings are harmless.

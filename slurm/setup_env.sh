@@ -46,11 +46,18 @@ git -C "$ROOT/code/ai-toolkit" checkout --quiet "$AITK_COMMIT"
 git -C "$ROOT/code/ai-toolkit" submodule update --init --recursive --quiet
 
 echo "== 4. Python packages in a venv on scratch (uses the container's torch)"
-if [[ ! -x "$ROOT/venv/bin/python" ]]; then
-  run python -m venv --system-site-packages "$ROOT/venv"
+# The container's Ubuntu Python has no ensurepip, so the venv is made without pip and borrows the
+# container's pip through --system-site-packages. --clear replaces a half-made venv from an earlier failed run.
+run python -m pip --version >/dev/null || { echo "container python has no pip"; exit 1; }
+if [[ ! -f "$ROOT/venv/.ok" ]]; then
+  run python -m venv --system-site-packages --without-pip --clear "$ROOT/venv"
+  touch "$ROOT/venv/.ok"
 fi
-run "$ROOT/venv/bin/pip" install --quiet --upgrade pip
-run "$ROOT/venv/bin/pip" install --quiet -r "$ROOT/code/ai-toolkit/requirements.txt" "huggingface_hub[cli]"
+PIP=("$ROOT/venv/bin/python" -m pip)
+run "${PIP[@]}" install --quiet --upgrade pip
+run "${PIP[@]}" install --quiet -r "$ROOT/code/ai-toolkit/requirements.txt" "huggingface_hub[cli]"
+# make sure the hf command lands in the venv even if huggingface_hub was already in the container
+[[ -x "$ROOT/venv/bin/hf" ]] || run "${PIP[@]}" install --quiet --no-deps --force-reinstall "huggingface_hub[cli]"
 run "$ROOT/venv/bin/python" -c "import torch, diffusers, transformers; print('   ok: torch', torch.__version__, '| diffusers', diffusers.__version__, '| transformers', transformers.__version__)"
 
 echo "== 5. model files (about 17.5 GB, only what training loads)"
