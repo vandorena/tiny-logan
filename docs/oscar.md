@@ -7,8 +7,11 @@
 | gpu-debug | 4 GPUs, 8 CPUs, 96 GB RAM | short tests (walltime limit not yet checked) |
 | normal | 64 CPUs, 492 GB RAM | CPU jobs (final decode/assembly) |
 
-Walltime limits and any GPU-minute cap are not shown by `myaccount`. Check with
-`sacctmgr show qos norm-gpu,gpu-debug format=name,maxwall,grptresmins,maxtrespu%40 -P`.
+From `sacctmgr show qos`:
+- **gpu-debug: MaxWall 1 h.** Use it for quick tests only.
+- **norm-gpu: no MaxWall and no GrpTRESMins at the QoS level.** Any time limit comes from the `gpu` partition or the account association. Check with
+  `scontrol show partition gpu | grep -o "MaxTime=[^ ]*"` and
+  `sacctmgr show assoc user=$USER format=account,qos%30,maxwall,grptresmins -P`.
 
 ## GPUs in partition `gpu`
 - **48 GB cards:** L40S (15 nodes, about 116 cards), A40 (3 nodes), RTX A6000 (4 nodes). One A6000 node carries the `a40` feature tag.
