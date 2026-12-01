@@ -54,3 +54,4 @@
 - **Ghost planes:** faint silhouettes and shadows of removed aircraft left in the cleaned render get painted as solid planes. Cleaning gap.
 - **Gates:** smears and half-removed planes at the jet bridges get copied faithfully. Cleaning gap.
 - Manual verdicts live in `pipeline/teacher/manual_review.json` and override the automatic checks.
+- **Land added in water** (Tobin Bridge frame: a parking lot by the pier). A colour- and height-based water mask can't catch it: it covers only part of the dark Mystic River and flags breaking waves as "land". A future check should rasterise the OSM water polygons per frame, the same mask the sampler needs for water pinning.
