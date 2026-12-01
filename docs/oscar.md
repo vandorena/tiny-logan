@@ -27,3 +27,11 @@ From `sacctmgr show qos`:
 - The login node reaches huggingface.co (200) and pypi.org (200), so weights and packages can be downloaded on Oscar.
 - Compute-node internet is unknown (`probe.sh --gpu` would test it). Plan: download on the login or transfer node.
 - Apptainer 1.4.5 is installed, so we use a container instead of modules. `module avail cuda` printed nothing useful, and the container brings its own CUDA anyway.
+
+## Training stack (checked 2026-12-01)
+- ai-toolkit at commit `e811eda`. Arch `qwen_image_2`; Turbo is selected with `model_kwargs.turbo: true`.
+- Turbo training goes through ostris' **training adapter** (`assistant_lora_path`): `ostris/qwen_image_2_turbo_training_adapter/qwen_image_2_turbo_training_adapter_v1.safetensors`.
+- Weights come from the `Comfy-Org/Qwen-Image-2.1` repack (int8 convrot, qtype `convrot8`), read from `MODELS_PATH`. Configs and processor come from `Qwen/Qwen-Image-2.1`. Neither repo is gated; both use the qwen-research licence.
+- Only about 17.5 GB of the 123 GB repack is needed: the turbo DiT int8 (7.26 GB), the Qwen3-VL-8B text encoder int8 (9.35 GB), the VAE (0.68 GB) and the adapter (0.16 GB).
+- Container `pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime`, which **needs NVIDIA driver ≥ 580**. Driver not yet checked (`probe.sh --gpu`). Fallback tag: `2.13.0-cuda12.6-cudnn9-runtime`.
+- Setup script: `slurm/setup_env.sh`. Login node only; it writes only under `~/scratch/tiny-logan`.

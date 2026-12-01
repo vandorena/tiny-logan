@@ -1,0 +1,60 @@
+#!/bin/bash
+# One-time setup of the Tiny Logan training environment on Oscar.   Run on a LOGIN node:  bash setup_env.sh
+#
+# Writes ONLY under ~/scratch/tiny-logan (nothing in home, no modules loaded, no jobs submitted, no GPU used).
+# Safe to re-run: every step skips work that is already done.
+# Downloads about 3 GB (container) + about 17.5 GB (model files) + Python packages. All sources are public, no login.
+set -euo pipefail
+
+ROOT="$HOME/scratch/tiny-logan"
+AITK_COMMIT="e811eda3e4ab1684542eafc63ad3648d8dc532d9"   # ai-toolkit version checked on 2026-12-01
+IMAGE="docker://pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"
+SIF="$ROOT/containers/pytorch-2.13-cu130.sif"
+
+echo "== 1. folders under $ROOT"
+mkdir -p "$ROOT"/{containers,code,models,hf,data,runs,apptainer_cache,apptainer_tmp}
+# keep apptainer's cache and temp files on scratch (home is only 100 GB)
+export APPTAINER_CACHEDIR="$ROOT/apptainer_cache" APPTAINER_TMPDIR="$ROOT/apptainer_tmp"
+# Hugging Face cache and the toolkit's model folder, both on scratch
+export HF_HOME="$ROOT/hf" MODELS_PATH="$ROOT/models"
+
+echo "== 2. PyTorch container (about 3 GB; image converted to one .sif file)"
+if [[ ! -f "$SIF" ]]; then
+  apptainer pull "$SIF" "$IMAGE"
+else
+  echo "   already there"
+fi
+run() { apptainer exec --bind "$ROOT" "$SIF" "$@"; }   # run a command inside the container
+run python -c "import torch; print('   torch', torch.__version__, 'built for CUDA', torch.version.cuda)"
+
+echo "== 3. ai-toolkit source, pinned to $AITK_COMMIT"
+if [[ ! -d "$ROOT/code/ai-toolkit/.git" ]]; then
+  git clone https://github.com/ostris/ai-toolkit.git "$ROOT/code/ai-toolkit"
+fi
+git -C "$ROOT/code/ai-toolkit" fetch --quiet origin "$AITK_COMMIT" 2>/dev/null || true
+git -C "$ROOT/code/ai-toolkit" checkout --quiet "$AITK_COMMIT"
+git -C "$ROOT/code/ai-toolkit" submodule update --init --recursive --quiet
+
+echo "== 4. Python packages in a venv on scratch (uses the container's torch)"
+if [[ ! -x "$ROOT/venv/bin/python" ]]; then
+  run python -m venv --system-site-packages "$ROOT/venv"
+fi
+run "$ROOT/venv/bin/pip" install --quiet --upgrade pip
+run "$ROOT/venv/bin/pip" install --quiet -r "$ROOT/code/ai-toolkit/requirements.txt" "huggingface_hub[cli]"
+run "$ROOT/venv/bin/python" -c "import torch, diffusers, transformers; print('   ok: torch', torch.__version__, '| diffusers', diffusers.__version__, '| transformers', transformers.__version__)"
+
+echo "== 5. model files (about 17.5 GB, only what training loads)"
+HF="$ROOT/venv/bin/hf"
+# Comfy-Org repack, into MODELS_PATH in the ComfyUI layout the toolkit looks for first
+run "$HF" download Comfy-Org/Qwen-Image-2.1 \
+  diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors \
+  text_encoders/qwen3vl_8b_int8_convrot.safetensors \
+  vae/qwen_image_2.1_vae_bf16.safetensors \
+  --local-dir "$MODELS_PATH"
+# base repo: configs + processor only (no weights)
+run "$HF" download Qwen/Qwen-Image-2.1 --exclude "*.safetensors"
+# ostris training adapter for the turbo model
+run "$HF" download ostris/qwen_image_2_turbo_training_adapter qwen_image_2_turbo_training_adapter_v1.safetensors
+
+echo "== done. disk used:"
+du -sh "$ROOT"/{containers,code,venv,models,hf} 2>/dev/null
