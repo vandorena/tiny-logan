@@ -21,6 +21,7 @@ URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.system
 QUERIES = {
     "aeroway": 'nwr["aeroway"~"^(apron|taxiway|taxilane|runway|jet_bridge|holding_position|stopway|aerodrome)$"]',
     "buildings_logan": ('nwr["building"]', LOGAN),
+    "highways_logan": ('way["highway"]', LOGAN),
     "water": 'nwr["natural"~"^(water|coastline|bay|wetland)$"]; nwr["waterway"~"^(riverbank|river|canal|dock)$"]',
 }
 

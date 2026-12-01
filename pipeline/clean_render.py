@@ -103,6 +103,15 @@ def load_osm():
                     paved.append(LineString(xy).buffer(w / 2 + 3, cap_style="flat"))
             elif t == "jet_bridge":
                 keep.append(LineString(xy).buffer(3.5))
+    # roads: major classes, plus anything elevated (bridges, skywalks, elevated terminal roadways)
+    major = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified",
+             "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+    hw_path = Path("data/osm/highways_logan.json")
+    for e in (json.loads(hw_path.read_text())["elements"] if hw_path.exists() else []):
+        t = e.get("tags", {})
+        elevated = t.get("bridge") not in (None, "no") or str(t.get("layer", "0")).lstrip("-").isdigit() and int(t.get("layer", "0")) > 0
+        if (t.get("highway") in major or elevated) and len(e.get("geometry", [])) > 1:
+            keep.append(LineString(_enu(_ll(e["geometry"]))).buffer(9.0 if t.get("highway") in major else 5.0))
     for e in bld:
         for role, g in ways(e):
             xy = _enu(_ll(g))
@@ -243,20 +252,33 @@ def clean(args):
         paved_poly, keep_poly, aero_poly = _OSM
         x0, y0 = sx - pad, sy - pad
         paved = raster(paved_poly, x0, y0, W, W)
+        paved_osm = paved.copy()
         keep = ndi.binary_dilation(raster(keep_poly, x0, y0, W, W), iterations=8)
         # local ground: Logan is flat, so take a robust smooth average of the PAVEMENT height itself
         h32 = hgt.astype(np.float32)
-        wpav = (paved & have & ~holes).astype(np.float32)
+        wpav = (paved_osm & have & ~holes).astype(np.float32)
         ground = _nblur(h32, wpav, 120) if wpav.sum() > 1000 else np.full_like(h32, np.nanmedian(h32))
         inl = wpav * (np.abs(h32 - ground) < 1.0)
         if inl.sum() > 1000:
             ground = _nblur(h32, inl, 120)
         rel = hgt - ground
+        # unmapped aprons: grey, low-saturation pixels AT GROUND LEVEL inside the airport boundary
+        # (ground-level only, so grey roofs/facades never count; closing bridges the gaps planes occlude)
+        hsv = cv2.cvtColor(col, cv2.COLOR_RGB2HSV)
+        grey = (hsv[..., 1] < 45) & (hsv[..., 2] > 60) & (np.abs(rel) < 0.8)
+        grey = ndi.binary_closing(ndi.binary_opening(grey, iterations=3), iterations=30)
+        paved |= raster(aero_poly, x0, y0, W, W) & grey & ~ndi.binary_dilation(raster(keep_poly, x0, y0, W, W), iterations=20)
         high = (rel > MIN_REL) & have & ~holes
         yy, xx = np.mgrid[0:W, 0:W]
         fy = np.clip(np.round(yy + np.clip(rel, 0, MAX_REL * 2) * PXM).astype(int), 0, W - 1)
         on_paved, on_keep = paved[fy, xx], keep[fy, xx]
         cand = high & ~on_keep
+        # light masts / poles: anything taller than any airliner (>20 m) plus the thin pole below it is kept,
+        # so an aircraft parked next to a mast is not rejected as one too-tall object
+        thin = cand & ~ndi.binary_opening(cand, structure=np.ones((9, 9)))
+        mast = ndi.binary_propagation(cand & (rel > 20.0), mask=thin | (cand & (rel > 20.0)))
+        mast = ndi.binary_dilation(mast, iterations=2)
+        cand &= ~mast
         lab, n = ndi.label(cand, structure=np.ones((3, 3)))
         if n:
             idx = np.arange(1, n + 1)
