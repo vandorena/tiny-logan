@@ -199,10 +199,10 @@ def poll():
         if r["state"] in ("done", "failed"):
             continue
         j = _req("GET", f"{API}/v1beta/{r['batch']}")
-        state = j.get("state") or j.get("metadata", {}).get("state")
+        state = (j.get("state") or j.get("metadata", {}).get("state") or "").replace("BATCH_STATE_", "JOB_STATE_")
         stats = j.get("batchStats") or j.get("metadata", {}).get("batchStats")
         print(r["batch"], state, stats or "")
-        if state == "JOB_STATE_SUCCEEDED" or state == "BATCH_STATE_SUCCEEDED":
+        if state == "JOB_STATE_SUCCEEDED":
             dest = j.get("dest") or j.get("response") or j.get("metadata", {}).get("output", {})
             rf = dest.get("fileName") or dest.get("responsesFile") or dest.get("responses_file")
             raw = _req("GET", f"{API}/download/v1beta/{rf}:download?alt=media", raw=True).read()
