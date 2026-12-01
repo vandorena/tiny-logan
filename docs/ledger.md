@@ -8,4 +8,5 @@ Every paid action is approved first and logged here.
 | 2026-12-01 | Teacher bake-off: 11 frames x 3 styles, gemini-3-pro-image (33 x $0.134) | Google Gemini | yes (cap $6.50) | $4.42 |
 | 2026-12-01 | Teacher bake-off: same, gemini-nano-banana-2.1 (33 x $0.0336) | Google Gemini | yes (same approval) | $1.11 |
 | 2026-12-01 | Teacher round 2: 20 random frames x gouache A/B, gemini-nano-banana-2.1 (40 x $0.0336) | Google Gemini | yes (cap $2.00) | $1.34 |
-| | **Total** | | | **$6.87** |
+| 2026-12-01 | Full teacher set: 292 frames, gouache A, gemini-nano-banana-2.1 batch (292 x $0.0168) | Google Gemini | yes (cap $7.00) | $4.91 |
+| | **Total** | | | **$11.78** |

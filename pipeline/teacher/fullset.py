@@ -196,7 +196,7 @@ def poll():
     recs = [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
     changed = False
     for r in recs:
-        if r["state"] in ("done", "failed"):
+        if r["state"] == "failed" or (r["state"] == "done" and r.get("images", 0) > 0):
             continue
         j = _req("GET", f"{API}/v1beta/{r['batch']}")
         state = (j.get("state") or j.get("metadata", {}).get("state") or "").replace("BATCH_STATE_", "JOB_STATE_")
@@ -205,9 +205,19 @@ def poll():
         if state == "JOB_STATE_SUCCEEDED":
             dest = j.get("dest") or j.get("response") or j.get("metadata", {}).get("output", {})
             rf = dest.get("fileName") or dest.get("responsesFile") or dest.get("responses_file")
-            raw = _req("GET", f"{API}/download/v1beta/{rf}:download?alt=media", raw=True).read()
+            dl = ROOT / f"results_{r['batch'].split('/')[-1]}.jsonl"
+            if not dl.exists():
+                # urllib returns an empty body for this endpoint (seen 2026-12-01); curl streams it fine
+                import subprocess
+                tmp = dl.with_suffix(".part")
+                subprocess.run(["curl", "-sS", "-L", "--fail", "-o", str(tmp), "-H", "@-",
+                                f"{API}/download/v1beta/{rf}:download?alt=media"],
+                               input=f"x-goog-api-key: {B.key()}".encode(), check=True)
+                if tmp.stat().st_size == 0:
+                    raise SystemExit("empty download; re-run poll")
+                tmp.replace(dl)
             ok = 0
-            for line in raw.decode().splitlines():
+            for line in open(dl):
                 d = json.loads(line)
                 key = d.get("key")
                 parts = [pt for c in d.get("response", {}).get("candidates", []) for pt in c.get("content", {}).get("parts", [])

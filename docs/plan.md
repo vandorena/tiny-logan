@@ -174,3 +174,24 @@ Python is managed with uv. Large data stays out of git, and frames are synced to
 - **Sampler**: London seam score on the pilot ≈ the render's (about 1.0). Visual check on block joins and water.
 - **Viewer**: registration test against OSM features. Live planes appear on final approach over the harbour on the active runway. Sprites are occluded behind towers. Works on phone and desktop with no horizontal scroll.
 - **Each stage is resumable**: kill and restart a sampling job mid-block and confirm the outputs are byte-identical.
+
+
+## Progress (as of 2026-12-01)
+**Done**
+- Repo, `geo.py` + round-trip tests, renderer (heading 270, 0.23 m/px), full-area render on the Mac.
+- Perspective jumps fixed: they were water-height jumps. A sea-level clamp in the shader plus a padded cull camera, then a water-masked merge into `data/render/main`.
+- Render cleaning (`pipeline/clean_render.py`): aircraft and shadows removed on OSM pavement plus unmapped grey aprons at ground level inside the aerodrome. OSM roads, bridges and skywalks are protected, and light masts are split from aircraft. Last run: 899 objects removed.
+- Teacher bake-off (11 frames × 2 models × 3 styles, $5.53). Then round 2 (20 random frames, gouache A vs B, $1.34). The user chose **Nano Banana 2.1, gouache A**, run in batch mode.
+- **Full teacher set** (`pipeline/teacher/fullset.py`): 322 frames (292 new from batch `batches/d5bu6yeph0gngzsr0odq0f5e85za69h6167s` + 30 reused), 21 of them held out as the airfield, harbour and downtown blocks. All 322 images are in `data/teacher/full/out/`. Cost $4.91. **Total spent $11.78 / $30.**
+- Batch API notes: state names are `BATCH_STATE_*`; results are at `response.responsesFile`; result lines carry `key`, and images come back as JPEG. urllib downloads the 1.26 GB results file as 0 bytes, so `poll` uses curl.
+
+**Check results** (`fullset check`, under Python 3.13 because onnxruntime has no 3.15 wheels): 29 of 322 flagged.
+- 22 "edges": on a quick look, nearly all are **false positives**. They are flat grass, tarmac or marsh, where the model smooths photo texture while the geometry stays. Plan: score edge keep only on strong edges (or the OSM/height-derived edges) before deciding on retries.
+- 6 "text": these are real signs in the input (EVERETT, JetBlue, BC HIGH, a stadium name), plus "32-1N" on a runway that should be allowed. Retry with the no-lettering line, or mask them in post.
+- 1 "shift" (f-18432_-04096, 20 px): near-open water with boats, probably a phase-correlation miss. Check by eye.
+
+**Next**
+1. Re-score edges, decide on retries (`fullset submit` resubmits only failures, max 3 tries, cap $7), and build a `/teacher/` review grid.
+2. Oscar probe: the user runs `bash slurm/probe.sh` on a login node. Every Oscar command needs explicit approval.
+3. LoRA training (Qwen-Image-2.1-Turbo int8, ai-toolkit), sampler, post (including runway markings), tiles to R2, viewer, deploy.
+4. Still needed from the user: MBTA V3 key, Cloudflare R2 token.
