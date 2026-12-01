@@ -19,3 +19,12 @@
   - darker rectangular patches with hard, blocky boundaries (south-west of Castle Island, around Thompson Island)
   - This makes polygon water pinning even more important. The model must never see these patch edges as content.
 - Magenta mesh holes also appear in the south outer harbour (near Long Island).
+- **"Perspective jumps" are water-height jumps, not shot seams.**
+  - All 742 shot borders are pixel-continuous: the median jump across a border equals the jump between neighbouring pixels inside a shot. The fixed camera with whole-pixel frustums works as intended.
+  - Google's water surface is not flat. With curvature corrected, the height splits into:
+    - Flat patches at exactly −28.4 m ellipsoidal, which is about MSL (the geoid). These have blocky quadtree outlines.
+    - Mesh that sags to between −35 and −45 m, as far as −129 m, in the main channel and the outer bay. 22% of 32 px blocks are below −34 m.
+  - At 30° tilt, 1 m of height moves the image by 3.77 px vertically. A 10–12 m step at a patch edge therefore moves the texture by about 40 px. That is why boat wakes break and lines kink.
+  - The magenta dashes are the same effect. A horizontal tile edge with a height step leaves a gap 3.77 px tall per metre of step.
+  - Fix (free): in `clean_render`, set height to sea level inside water polygons, fill the gaps, and don't trust the water texture placement, since it gets pinned anyway. Overlays must project ferries and boats at sea level, not from the height frame. A sea-level occluder plane at render time is an alternative.
+  - Debug maps: `data/render/main/relief.png` and `hband.png`.
