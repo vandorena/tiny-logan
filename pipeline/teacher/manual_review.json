@@ -1,0 +1,8 @@
+{
+ "f-23552_+15360": {"verdict": "reject", "note": "neighbourhood invented in clear water"},
+ "f-20480_-06144": {"verdict": "reject", "note": "neighbourhood invented in clear water"},
+ "f+03072_-03072": {"verdict": "reject", "note": "ghost airplanes (cleaning remnants painted as planes)"},
+ "f+02048_-02048": {"verdict": "reject", "note": "gates messed up (cleaning smears at jet bridges)"},
+ "f+02048_-03072": {"verdict": "reject", "note": "gates messed up (cleaning smears at jet bridges)"},
+ "f-02048_-02048": {"verdict": "reject", "note": "gates messed up (cleaning smears at jet bridges)"}
+}

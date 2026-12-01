@@ -313,12 +313,20 @@ def check():
             fail = "shift"
         elif sa.sum() > 5000 and skeep < 0.30:  # (2026-12-01: fine-edge keep < 0.55 was all false alarms)
             fail = "edges"
+        elif sa.sum() < 2000 and sb.sum() > 6000:  # flat input (open water) but output full of structure
+            fail = "invented"
         elif neon > 0.01:
             fail = "neon"
         elif txt:
             fail = "text"
-        res[m["name"]] = dict(shift_px=round(float(np.hypot(dx, dy)), 2), edge_keep=round(keep, 3), struct_keep=round(skeep, 3), neon=round(neon, 4),
+        res[m["name"]] = dict(shift_px=round(float(np.hypot(dx, dy)), 2), edge_keep=round(keep, 3), struct_keep=round(skeep, 3), edges_in=int(sa.sum()), edges_out=int(sb.sum()), neon=round(neon, 4),
                               text=txt[:5], text_ok=txt_ok[:5], fail=fail, tries=tries(m["name"]))
+    # manual verdicts from the map review (pipeline/teacher/manual_review.json) override the automatic checks
+    man = json.loads(Path("pipeline/teacher/manual_review.json").read_text()) if Path("pipeline/teacher/manual_review.json").exists() else {}
+    for k, v in man.items():
+        if k in res:
+            res[k]["manual"] = v
+            res[k]["fail"] = "manual: " + v["note"] if v["verdict"] == "reject" else None
     (ROOT / "checks.json").write_text(json.dumps(res, indent=1))
     fails = {k: v["fail"] for k, v in res.items() if v["fail"]}
     print(f"{len(res)} checked, {len(fails)} failing: " + json.dumps({f: sum(1 for v in fails.values() if v == f) for f in set(fails.values())}))

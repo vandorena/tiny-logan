@@ -48,3 +48,9 @@
 - Phase correlation reported a 20 px "shift" on water with boats: the model moved and multiplied the boats, while the shore lined up exactly.
 - Gemini prepaid credits can run out mid-project: a batch create then returns 402 `RESOURCE_EXHAUSTED` ("prepayment credits are depleted") and nothing is billed.
 - urllib reads the batch results download as 0 bytes, while curl gets the full 1.26 GB.
+
+## 2026-12-01: Map review by the user (Select mode)
+- **Invented cities on open water:** two flat water inputs came back as whole harbour towns. The checks skipped them because an input with no edges skips the shift and edge tests. New `invented` check: input structural edges < 2000 and output > 6000. The two bad frames had 67k and 39k; the next-highest clean water frame had 3.6k.
+- **Ghost planes:** faint silhouettes and shadows of removed aircraft left in the cleaned render get painted as solid planes. Cleaning gap.
+- **Gates:** smears and half-removed planes at the jet bridges get copied faithfully. Cleaning gap.
+- Manual verdicts live in `pipeline/teacher/manual_review.json` and override the automatic checks.
