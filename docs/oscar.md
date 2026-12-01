@@ -9,9 +9,8 @@
 
 From `sacctmgr show qos`:
 - **gpu-debug: MaxWall 1 h.** Use it for quick tests only.
-- **norm-gpu: no MaxWall and no GrpTRESMins at the QoS level.** Any time limit comes from the `gpu` partition or the account association. Check with
-  `scontrol show partition gpu | grep -o "MaxTime=[^ ]*"` and
-  `sacctmgr show assoc user=$USER format=account,qos%30,maxwall,grptresmins -P`.
+- **norm-gpu: no time limit and no GPU-minute cap** at any level: QoS, partition `gpu` (MaxTime=UNLIMITED) and account association (all empty).
+  The plan's "5760 GPU-min, 48 h" assumption does not apply. We still set an explicit `--time` on every job (about 12 h for training), as a courtesy and to help the scheduler start it sooner.
 
 ## GPUs in partition `gpu`
 - **48 GB cards:** L40S (15 nodes, about 116 cards), A40 (3 nodes), RTX A6000 (4 nodes). One A6000 node carries the `a40` feature tag.
