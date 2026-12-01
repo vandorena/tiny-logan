@@ -63,8 +63,10 @@ def main():
     ap.add_argument("--m-per-px", type=float, default=0.23)
     ap.add_argument("--out", default=None)
     ap.add_argument("--limit", type=int, default=0, help="only first N grid shots (smoke test)")
-    ap.add_argument("--extend-rows", type=int, default=0,
-                    help="append N rows below an EXISTING manifest (same columns, same camera); never rewrites existing shots")
+    ap.add_argument("--extend-rows", type=int, default=0, help="shorthand for --grow 0,0,0,N")
+    ap.add_argument("--grow", default=None,
+                    help="LEFT,RIGHT,TOP,BOTTOM shots to add around an EXISTING manifest (same camera, same grid); "
+                         "never rewrites or moves existing shots")
     a = ap.parse_args()
 
     if a.headings:
@@ -82,7 +84,10 @@ def main():
         return
 
     cam = Camera(m_per_px=a.m_per_px)
-    if a.extend_rows:
+    if a.extend_rows and not a.grow:
+        a.grow = f"0,0,0,{a.extend_rows}"
+    if a.grow:
+        gl, gr, gt, gb = (int(v) for v in a.grow.split(","))
         out = Path(a.out or "data/render/main/manifest.json")
         doc = json.loads(out.read_text())
         m = doc["manifests"][0]
@@ -90,20 +95,21 @@ def main():
             raise SystemExit("camera in existing manifest differs from geo.Camera(); refusing to extend")
         shots = m["shots"]
         ids = {s["id"] for s in shots}
-        xs = sorted({s["x"] for s in shots})
-        ybot = max(s["y"] for s in shots) + SHOT
+        xs = sorted({s["x"] for s in shots}); ys = sorted({s["y"] for s in shots})
+        new_xs = range(xs[0] - gl * SHOT, xs[-1] + SHOT + gr * SHOT, SHOT)
+        new_ys = range(ys[0] - gt * SHOT, ys[-1] + SHOT + gb * SHOT, SHOT)
         added = 0
-        for r in range(a.extend_rows):
-            py = ybot + r * SHOT
-            for px in xs:
+        for py in new_ys:
+            for px in new_xs:
                 sid = f"{px // SHOT:+04d}_{py // SHOT:+04d}"
-                assert sid not in ids
+                if sid in ids:
+                    continue
                 shots.append(dict(id=sid, x=px, y=py, w=SHOT, h=SHOT))
-                added += 1
+                ids.add(sid); added += 1
         tmp = out.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(doc, indent=1))
         tmp.replace(out)
-        print(f"extended {out}: +{added} shots -> {len(shots)} total")
+        print(f"extended {out}: +{added} shots -> {len(shots)} total ({len(new_xs)} cols x {len(new_ys)} rows)")
         return
     shots = grid_shots(cam)
     if a.limit:
