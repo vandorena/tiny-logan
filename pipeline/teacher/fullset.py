@@ -164,7 +164,9 @@ def submit():
         for m in pending:
             extra = ""
             if checks.get(m["name"], {}).get("fail") == "text":
-                extra = " Absolutely no letters, numbers or signage anywhere, except painted runway numbers."
+                # all lettering blank, incl. hold-short / runway text: post-processing paints real designators
+                extra = (" Absolutely no letters, numbers or readable signs anywhere: paint every sign, logo and "
+                         "painted ground lettering as a plain blank shape of the same colour and size.")
             prompt = f"{B.FIDELITY}{extra}\n{B.STYLES['gouache']}\n{m['water']}"
             img = base64.b64encode((FR / "color" / f"{m['name']}.png").read_bytes()).decode()
             f.write(json.dumps({"key": m["name"], "request": {
@@ -257,6 +259,17 @@ def text_boxes(path):
     return [(t, float(s)) for _, t, s in (res or []) if float(s) > 0.75 and len(t.strip()) >= 3]
 
 
+def struct_edges(g):
+    """Long, smoothed edges only (roads, roofs, runways, shorelines): grass/bush texture is ignored,
+    since repainting it as brush strokes is the intended style, not a geometry change."""
+    import cv2
+    e = cv2.Canny(cv2.GaussianBlur(g, (0, 0), 2.5), 30, 90)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(e, connectivity=8)
+    big = np.zeros(n, bool)
+    big[1:] = st[1:, cv2.CC_STAT_AREA] >= 60
+    return big[lab]
+
+
 def check():
     import cv2
 
@@ -271,6 +284,8 @@ def check():
         (dx, dy), _ = cv2.phaseCorrelate(np.float32(cv2.Sobel(a, cv2.CV_32F, 1, 1)), np.float32(cv2.Sobel(b, cv2.CV_32F, 1, 1)))
         ea, eb = B.edges(a), B.edges(b)
         keep = float((ea & (cv2.dilate(eb.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)).sum() / max(ea.sum(), 1))
+        sa, sb = struct_edges(a), struct_edges(b)
+        skeep = float((sa & (cv2.dilate(sb.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0)).sum() / max(sa.sum(), 1))
         hsv = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2HSV)
         neon = float(((hsv[..., 1] > 200) & (hsv[..., 2] > 200)).mean())
         txt = text_boxes(p)
@@ -280,13 +295,13 @@ def check():
         fail = None
         if not featureless and np.hypot(dx, dy) > 1.5:
             fail = "shift"
-        elif not featureless and keep < 0.55:
+        elif sa.sum() > 5000 and skeep < 0.30:  # (2026-12-01: fine-edge keep < 0.55 was all false alarms)
             fail = "edges"
         elif neon > 0.01:
             fail = "neon"
         elif txt:
             fail = "text"
-        res[m["name"]] = dict(shift_px=round(float(np.hypot(dx, dy)), 2), edge_keep=round(keep, 3), neon=round(neon, 4),
+        res[m["name"]] = dict(shift_px=round(float(np.hypot(dx, dy)), 2), edge_keep=round(keep, 3), struct_keep=round(skeep, 3), neon=round(neon, 4),
                               text=txt[:5], fail=fail, tries=tries(m["name"]))
     (ROOT / "checks.json").write_text(json.dumps(res, indent=1))
     fails = {k: v["fail"] for k, v in res.items() if v["fail"]}

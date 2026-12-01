@@ -41,3 +41,10 @@
   - Baked aircraft shadows: dark blobs (under 0.72 × local pavement brightness) within 80 px of a removed object. Fill = smooth local colour plus fine texture borrowed from nearby clean pavement. TELEA inpainting smears big holes, so it's only used for 1–3 px pinholes.
   - A "grey ground inside the aerodrome" extension for unmapped aprons was tried and dropped: it removed elevated roadways and building facades. A few aircraft on unmapped aprons survive, such as the GA apron and part of North Cargo.
   - Result: 673 objects removed, 26.6k hole px filled, and the 742 shot borders still continuous, because airport shots are cleaned with 384 px of neighbour context.
+
+## 2026-12-01: Teacher checks on the full set
+- The fine-edge keep score (light blur, Canny 60/160, keep < 0.55) flagged 22 of 322 frames, and every one was a false alarm. Grass, bushes and tarmac texture get repainted as brush strokes while roads, runways and shorelines stay put. The check now uses structural edges (blur σ 2.5, edge components ≥ 60 px) and fails only below 0.30. Nothing failed under the new rule.
+- The model copies real signs faithfully (EVERETT, JetBlue, BC HIGH) and garbles painted hold-short text ("4L-22R" became "4C-22R"). Retries ask for all lettering as blank shapes, and real runway designators get painted in post.
+- Phase correlation reported a 20 px "shift" on water with boats: the model moved and multiplied the boats, while the shore lined up exactly.
+- Gemini prepaid credits can run out mid-project: a batch create then returns 402 `RESOURCE_EXHAUSTED` ("prepayment credits are depleted") and nothing is billed.
+- urllib reads the batch results download as 0 bytes, while curl gets the full 1.26 GB.
