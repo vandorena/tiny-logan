@@ -178,8 +178,11 @@ def tries(name):
 def submit():
     frames = json.loads((ROOT / "set.json").read_text())
     checks = json.loads((ROOT / "checks.json").read_text()) if (ROOT / "checks.json").exists() else {}
-    pending = [m for m in frames if (not (OUT / f"{m['name']}.png").exists() or checks.get(m["name"], {}).get("fail"))
-               and tries(m["name"]) < MAX_TRIES]
+    man_p = Path("pipeline/teacher/manual_review.json")
+    man = json.loads(man_p.read_text()) if man_p.exists() else {}
+    redo = {k for k, v in man.items() if isinstance(v, dict) and v.get("verdict") == "redo" and not v.get("submitted")}
+    pending = [m for m in frames if m["name"] in redo or ((not (OUT / f"{m['name']}.png").exists() or checks.get(m["name"], {}).get("fail"))
+               and tries(m["name"]) < MAX_TRIES)]
     if not pending:
         print("nothing to submit")
         return
@@ -199,6 +202,8 @@ def submit():
                     extra = (" Paint every sign, logo and piece of painted ground lettering (runway, taxiway and hold "
                              "markings included) as a plain blank shape of the same colour, size and position, with no "
                              "letters or numbers at all.")
+            if m["name"] in redo:
+                extra = man[m["name"]].get("prompt", extra)
             why = checks.get(m["name"], {}).get("fail") or ""
             if why == "invented" or "water" in why or "sand" in why or "land" in why:
                 extra += (" Do not add any land, buildings, docks, roads or vegetation that are not in the image. Every "
@@ -226,6 +231,10 @@ def submit():
     with open(ROOT / "batches.jsonl", "a") as f:
         f.write(json.dumps(rec) + "\n")
     path.unlink()
+    for k in redo:
+        man[k]["submitted"] = job["name"]
+    if redo:
+        man_p.write_text(json.dumps(man, indent=1))
     print("submitted", job["name"])
 
 
@@ -321,6 +330,11 @@ def struct_edges(g):
     return big[lab]
 
 
+def _man():
+    p = Path("pipeline/teacher/manual_review.json")
+    return {k: v for k, v in (json.loads(p.read_text()) if p.exists() else {}).items() if not k.startswith("_")}
+
+
 def check():
     import cv2
 
@@ -340,6 +354,9 @@ def check():
         hsv = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2HSV)
         neon = float(((hsv[..., 1] > 200) & (hsv[..., 2] > 200)).mean())
         txt_ok, txt = faithful_text(text_boxes(p), text_boxes(FR / "color" / f"{m['name']}.png"))
+        allow = [a.upper() for a in (_man().get(m["name"], {}).get("allow_text") or [])]
+        txt_ok += [t for t in txt if any(a in t[0].upper().replace(" ", "") for a in allow)]
+        txt = [t for t in txt if not any(a in t[0].upper().replace(" ", "") for a in allow)]
         if m["tests"] == "airport" or "runway" in m["name"]:
             txt = [t for t in txt if not all(ch in "0123456789LRC " for ch in t[0])]  # runway numbers are allowed
         featureless = ea.sum() < 2000  # open water: shift/edge scores are meaningless
@@ -359,7 +376,7 @@ def check():
     # manual verdicts from the map review (pipeline/teacher/manual_review.json) override the automatic checks
     man = json.loads(Path("pipeline/teacher/manual_review.json").read_text()) if Path("pipeline/teacher/manual_review.json").exists() else {}
     for k, v in man.items():
-        if k in res:
+        if k in res and not k.startswith("_") and v.get("verdict") in ("reject", "keep"):
             res[k]["manual"] = v
             res[k]["fail"] = "manual: " + v["note"] if v["verdict"] == "reject" else None
     (ROOT / "checks.json").write_text(json.dumps(res, indent=1))

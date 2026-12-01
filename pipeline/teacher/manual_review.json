@@ -32,5 +32,17 @@
    "verdict": "reject",
    "note": "neighbourhood invented in clear water"
   }
+ },
+ "f+03072_-03072": {
+  "verdict": "redo",
+  "note": "keep the real JetBlue and American Airlines signs on the hangars",
+  "prompt": " Keep the real signs on the buildings exactly as they are: the 'JetBlue' sign on the blue hangar and the 'American Airlines' sign on the other hangar, same letters, size, position and orientation. Painted ground markings have no letters or numbers.",
+  "allow_text": [
+   "JetBlue",
+   "American",
+   "Airlines",
+   "AmericanAirlines"
+  ],
+  "submitted": "batches/em7l1vql4sa2av4exn0eecvla3f41wdgwraa"
  }
 }
