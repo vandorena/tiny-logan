@@ -32,8 +32,12 @@ def main():
     checks = json.loads((ROOT / "checks.json").read_text())
     have = [m for m in frames if (ROOT / "out" / f"{m['name']}.png").exists()]
     fail = lambda m: checks.get(m["name"], {}).get("fail")
-    build([m for m in have if not fail(m)], OUT)
-    build([dict(m, fail=fail(m)) for m in have if fail(m)], OUT.with_name(OUT.name + "_rejected"))
+    for m in have:
+        k = checks.get(m["name"], {})
+        m.update(fail=k.get("fail"), shift=k.get("shift_px"), struct=k.get("struct_keep"),
+                 txt=[t for t, _ in k.get("text", [])])
+    build([m for m in have if not m["fail"]], OUT)
+    build([m for m in have if m["fail"]], OUT.with_name(OUT.name + "_rejected"))
 
 
 def build(ok, OUT):
@@ -76,7 +80,9 @@ def build(ok, OUT):
         f'Format="png" Overlap="0" TileSize="{TILE}"><Size Width="{W}" Height="{H}"/></Image>')
     # frame outlines for the viewer, in canvas px relative to the preview origin
     (OUT / "frames.json").write_text(json.dumps([dict(n=m["name"], x=m["x"] - X0, y=m["y"] - Y0, w=m["w"], h=m["h"],
-                                                       ho=m.get("holdout"), fail=m.get("fail")) for m in ok]))
+                                                       ho=m.get("holdout"), fail=m.get("fail"), cat=m.get("tests", "")[:40],
+                                                       shift=m.get("shift"), struct=m.get("struct"), txt=m.get("txt"),
+                                                       cx=m["x"], cy=m["y"]) for m in ok]))
     print(f"{OUT.name}: {len(ok)} frames, {len(touch)} full-res tiles, canvas {W}x{H}")
 
 
