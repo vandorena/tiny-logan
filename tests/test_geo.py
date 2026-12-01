@@ -42,8 +42,8 @@ def test_height_shifts_screen_up():
     assert np.isclose(y0 - y1, 100 * cam.px_per_m_height, rtol=1e-3)
 
 
-def test_heading_sw_puts_downtown_far():
-    # Looking SW from the harbour, downtown (SW of Logan) should be higher on screen (smaller y)
+def test_heading_west_puts_downtown_far():
+    # Looking west from the harbour, downtown (W of Logan) should be higher on screen (smaller y)
     cam = Camera()
     _, y_logan, _ = cam.lla_to_px(42.3656, -71.0096, 0)
     _, y_fidi, _ = cam.lla_to_px(42.3555, -71.0565, 0)

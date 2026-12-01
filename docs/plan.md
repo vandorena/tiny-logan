@@ -5,7 +5,7 @@ Build an isometric illustrated map of **Boston Logan Airport, the Inner Harbor a
 
 **Decisions so far:**
 - Area: Logan, East Boston, Winthrop, Inner Harbor, Seaport, North End, FiDi and Charlestown.
-- Camera: one angle, looking SW from the harbour. More angles later.
+- Camera: one angle, heading 270° (due west from over the harbour), picked from preview sheets. More angles later.
 - Scale: 0.23 m/px, about 1 GP.
 - Style and teacher: picked by bake-off between Gemini 3 Pro Image and GPT Image.
 - Aprons: cleaned, with live plane sprites added in the browser.
@@ -24,7 +24,7 @@ Build an isometric illustrated map of **Boston Logan Airport, the Inner Harbor a
 ## Method (proven upstream, re-implemented here)
 1. **Render**:
    - Playwright + headless Chromium + three.js + `3d-tiles-renderer` (Google tiles via Cesium ion).
-   - One fixed orthographic camera, 30° down, heading about 215° (SW). Shots are 2048 px, moved only by whole-pixel `camera.setOffset`.
+   - One fixed orthographic camera, 30° down, heading 270° (W). Shots are 2048 px, moved only by whole-pixel `camera.setOffset`.
    - Each shot saves a colour PNG and a height PNG (`h = (R<<16|G<<8|B)/100 − 200` m, alpha 0 = no data).
    - A shot is dropped if any tile failed to load, and every frame gets a checksum.
 2. **Geo**: WGS84 → ECEF → ENU at one origin (about Logan Terminal C) → ortho pixel. The same maths is ported to TS for the viewer and verified to round-trip within 0.1 px.
@@ -119,7 +119,7 @@ Python is managed with uv. Large data stays out of git, and frames are synced to
 - Ghosted aircraft, solved by cleaning renders.
 - Thin structures: ATC tower, cranes, Tobin/Zakim, approach-light piers.
 - Tunnels and decks for overlays.
-- No street grid, so the heading was chosen by view.
+- No street grid, so the heading was chosen by view (270°).
 - Altitude-to-screen mapping and shadows for planes.
 
 **Oscar:**

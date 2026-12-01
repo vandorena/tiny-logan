@@ -54,14 +54,14 @@ def _enu_basis(lat0, lon0):
 class Camera:
     """Orthographic map camera.
 
-    heading_deg: compass direction the camera looks toward (215 = SW).
+    heading_deg: compass direction the camera looks toward (270 = due west, from over the harbour).
     tilt_deg: angle below horizontal (30).
     m_per_px: ground scale across the screen.
     origin: (lat, lon, ellipsoidal h) of the ENU origin, which is pixel (x0, y0).
     """
 
     origin: tuple[float, float, float] = (42.3656, -71.0096, 0.0)
-    heading_deg: float = 215.0
+    heading_deg: float = 270.0
     tilt_deg: float = 30.0
     m_per_px: float = 0.23
     x0: float = 0.0
