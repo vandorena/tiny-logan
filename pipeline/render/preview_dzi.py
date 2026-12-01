@@ -88,15 +88,44 @@ INDEX = """<!doctype html>
   #v { position:absolute; inset:0; }
   #hud { position:absolute; left:12px; top:12px; background:rgba(15,23,32,.85); padding:8px 12px; border-radius:8px; pointer-events:none; }
   #hud b { font-weight:600 } #hud span { color:var(--muted) }
+  #layers { position:absolute; right:12px; top:12px; background:rgba(15,23,32,.85); padding:8px 12px; border-radius:8px; display:none; }
+  #layers label { display:flex; gap:8px; align-items:center; margin:4px 0; cursor:pointer; }
+  #layers input[type=range] { width:140px; }
+  .tframe { outline:2px solid rgba(255,200,90,.9); pointer-events:none; }
+  .tframe.ho { outline-color:rgba(120,200,255,.95); outline-style:dashed; }
+  @media (max-width:600px) { #layers { top:auto; bottom:12px; right:12px; left:12px; } }
 </style></head><body>
 <div id="v"></div>
 <div id="hud"><b>Tiny Logan: raw render</b> <span>· heading 270° · 0.23 m/px · __W__ × __H__ px · __N__ shots</span><br><span id="z">scroll or pinch to zoom</span></div>
+<div id="layers">
+  <label><input type="checkbox" id="tOn" checked> Teacher images <span id="tN"></span> <span style="opacity:.6">(T)</span></label>
+  <label>opacity <input type="range" id="tOp" min="0" max="100" value="100"></label>
+  <label><input type="checkbox" id="tBox"> frame outlines <span style="opacity:.6">(blue dashed = held out)</span></label>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
 <script>
   const v = OpenSeadragon({ id: 'v', tileSources: 'tiles.dzi', prefixUrl: 'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/images/',
     maxZoomPixelRatio: 4, imageSmoothingEnabled: false, showNavigator: true, navigatorPosition: 'BOTTOM_RIGHT',
     visibilityRatio: 0.5, animationTime: 0.6 });
   const z = document.getElementById('z');
+  // optional layer: passed teacher images (pipeline/teacher/overlay_dzi.py), same canvas as the render
+  fetch('overlay_teacher/frames.json').then(r => r.ok ? r.json() : null).then(fr => {
+    if (!fr) return;
+    const $ = id => document.getElementById(id);
+    $('layers').style.display = 'block'; $('tN').textContent = `(${fr.length})`;
+    let layer = null, boxes = [];
+    v.addTiledImage({ tileSource: 'overlay_teacher/tiles.dzi', x: 0, width: 1, success: e => { layer = e.item; } });
+    const W = __W__;
+    const show = () => { if (layer) layer.setOpacity($('tOn').checked ? $('tOp').value / 100 : 0); };
+    $('tOn').onchange = show; $('tOp').oninput = () => { $('tOn').checked = true; show(); };
+    $('tBox').onchange = () => {
+      if ($('tBox').checked) boxes = fr.map(f => { const el = document.createElement('div');
+        el.className = 'tframe' + (f.ho ? ' ho' : ''); el.title = f.n;
+        v.addOverlay(el, new OpenSeadragon.Rect(f.x / W, f.y / W, f.w / W, f.h / W)); return el; });
+      else { boxes.forEach(el => v.removeOverlay(el)); boxes = []; }
+    };
+    addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') { $('tOn').checked = !$('tOn').checked; show(); } });
+  });
   v.addHandler('zoom', () => {
     const r = v.viewport.viewportToImageZoom(v.viewport.getZoom(true));
     z.textContent = `zoom ${(r * 100).toFixed(0)}% of native` + (r >= 1 ? ' (full resolution)' : '');
