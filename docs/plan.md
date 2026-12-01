@@ -195,3 +195,19 @@ Python is managed with uv. Large data stays out of git, and frames are synced to
 2. Oscar probe: the user runs `bash slurm/probe.sh` on a login node. Every Oscar command needs explicit approval.
 3. LoRA training (Qwen-Image-2.1-Turbo int8, ai-toolkit), sampler, post (including runway markings), tiles to R2, viewer, deploy.
 4. Still needed from the user: MBTA V3 key, Cloudflare R2 token.
+
+### Map review by the user (2026-12-01): done
+- **308 of 322 frames pass. 14 are rejected:**
+  - 5 garbled airfield text
+  - 1 boat shift
+  - 2 cities invented on open water
+  - 1 frame with ghost planes
+  - 3 frames with messy gates
+  - 1 frame with land added in water (Tobin)
+  - 1 frame where sand became grass and wet sand became water
+- Verdicts are in `pipeline/teacher/manual_review.json`. Rules are in `docs/decisions.md`: faithful real text is OK, and invented structure on flat input is rejected automatically.
+- The viewer at http://127.0.0.1:8765/ has teacher and rejected layers plus Select mode with copyable notes.
+- **Next, free:**
+  1. Fix cleaning at the gates and ghost planes (jet-bridge smears, faint leftover planes and shadows).
+  2. Add an OSM water/coastline check per frame (catches added land and moved shorelines; the sampler water pinning reuses it).
+- **Next, paid:** re-paint the airport frames whose cleaned input changed, plus the retries (about 20 frames, about $0.35 batch). This needs the Gemini prepaid credits topped up first (they are depleted). Alternatively, train on the 308.
