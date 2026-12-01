@@ -1,34 +1,36 @@
 {
- "f-23552_+15360": {
-  "verdict": "reject",
-  "note": "neighbourhood invented in clear water"
- },
- "f-20480_-06144": {
-  "verdict": "reject",
-  "note": "neighbourhood invented in clear water"
- },
- "f+03072_-03072": {
-  "verdict": "reject",
-  "note": "ghost airplanes (cleaning remnants painted as planes)"
- },
- "f+02048_-02048": {
-  "verdict": "reject",
-  "note": "gates messed up (cleaning smears at jet bridges)"
- },
- "f+02048_-03072": {
-  "verdict": "reject",
-  "note": "gates messed up (cleaning smears at jet bridges)"
- },
- "f-02048_-02048": {
-  "verdict": "reject",
-  "note": "gates messed up (cleaning smears at jet bridges)"
- },
- "f+09216_-07168": {
-  "verdict": "reject",
-  "note": "land added in water (lot with cars by Tobin pier)"
- },
- "f+08192_+00000": {
-  "verdict": "reject",
-  "note": "sand painted as grass; wet sand painted as water (shoreline moved)"
+ "_archived": {
+  "f+02048_-03072": {
+   "verdict": "reject",
+   "note": "gates messed up (cleaning smears at jet bridges)"
+  },
+  "f+03072_-03072": {
+   "verdict": "reject",
+   "note": "ghost airplanes (cleaning remnants painted as planes)"
+  },
+  "f-02048_-02048": {
+   "verdict": "reject",
+   "note": "gates messed up (cleaning smears at jet bridges)"
+  },
+  "f+02048_-02048": {
+   "verdict": "reject",
+   "note": "gates messed up (cleaning smears at jet bridges)"
+  },
+  "f+09216_-07168": {
+   "verdict": "reject",
+   "note": "land added in water (lot with cars by Tobin pier)"
+  },
+  "f-20480_-06144": {
+   "verdict": "reject",
+   "note": "neighbourhood invented in clear water"
+  },
+  "f+08192_+00000": {
+   "verdict": "reject",
+   "note": "sand painted as grass; wet sand painted as water (shoreline moved)"
+  },
+  "f-23552_+15360": {
+   "verdict": "reject",
+   "note": "neighbourhood invented in clear water"
+  }
  }
 }
