@@ -195,6 +195,10 @@ def submit():
                 # real signs copied pixel-true are fine; only invented/garbled text fails (user, 2026-12-01)
                 extra = (" Copy any existing sign or painted lettering exactly as it appears, same letters, place and "
                          "orientation, or leave it as a plain blank shape. Never add, invent or alter letters or numbers.")
+                if tries(m["name"]) >= 2:  # copying failed twice: ask for blank shapes (designators are painted in post)
+                    extra = (" Paint every sign, logo and piece of painted ground lettering (runway, taxiway and hold "
+                             "markings included) as a plain blank shape of the same colour, size and position, with no "
+                             "letters or numbers at all.")
             why = checks.get(m["name"], {}).get("fail") or ""
             if why == "invented" or "water" in why or "sand" in why or "land" in why:
                 extra += (" Do not add any land, buildings, docks, roads or vegetation that are not in the image. Every "
