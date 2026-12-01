@@ -83,10 +83,10 @@ if [[ -n "$CV_VER" ]]; then
 fi
 run "$ROOT/venv/bin/python" -c "import cv2; print('   cv2', cv2.__version__)"
 run "$ROOT/venv/bin/python" -c "import torch, diffusers, transformers; print('   ok: torch', torch.__version__, '| diffusers', diffusers.__version__, '| transformers', transformers.__version__)"
-# import everything run.py imports, to catch missing system libraries here rather than in a GPU job
+# import the job chain run.py imports, to catch missing system libraries here rather than in a GPU job.
+# (extensions_built_in.diffusion_models is left out: OmniGen2 queries the GPU at import, so it needs a GPU node.)
 ( cd "$ROOT/code/ai-toolkit" && run "$ROOT/venv/bin/python" -c "
 from jobs import ExtensionJob
-from extensions_built_in.diffusion_models import QwenImage2Model
 print('   ok: ai-toolkit imports')" )
 
 echo "== 5. model files (about 17.5 GB, only what training loads)"
