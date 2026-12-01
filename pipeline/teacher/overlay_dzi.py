@@ -3,6 +3,7 @@
     PYTHONPATH=. uv run --with pillow python -m pipeline.teacher.overlay_dzi
     -> data/preview/overlay_teacher/tiles.dzi, shown as a toggleable layer on http://127.0.0.1:8765/
 
+Rejected frames (failed checks) go to a second layer, overlay_teacher_rejected/, drawn with red borders.
 Only tiles that touch a teacher frame are written; the rest 404 and OpenSeadragon leaves them empty.
 """
 
@@ -29,7 +30,13 @@ MAXL = math.ceil(math.log2(max(W, H)))
 def main():
     frames = json.loads((ROOT / "set.json").read_text())
     checks = json.loads((ROOT / "checks.json").read_text())
-    ok = [m for m in frames if (ROOT / "out" / f"{m['name']}.png").exists() and not checks.get(m["name"], {}).get("fail")]
+    have = [m for m in frames if (ROOT / "out" / f"{m['name']}.png").exists()]
+    fail = lambda m: checks.get(m["name"], {}).get("fail")
+    build([m for m in have if not fail(m)], OUT)
+    build([dict(m, fail=fail(m)) for m in have if fail(m)], OUT.with_name(OUT.name + "_rejected"))
+
+
+def build(ok, OUT):
     ok.sort(key=lambda m: bool(m.get("reused")))  # hand-picked bake-off/round-2 frames paint last (on top)
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -69,8 +76,8 @@ def main():
         f'Format="png" Overlap="0" TileSize="{TILE}"><Size Width="{W}" Height="{H}"/></Image>')
     # frame outlines for the viewer, in canvas px relative to the preview origin
     (OUT / "frames.json").write_text(json.dumps([dict(n=m["name"], x=m["x"] - X0, y=m["y"] - Y0, w=m["w"], h=m["h"],
-                                                       ho=m.get("holdout")) for m in ok]))
-    print(f"{len(ok)} passed frames ({len(frames) - len(ok)} left out), {len(touch)} full-res tiles, canvas {W}x{H}")
+                                                       ho=m.get("holdout"), fail=m.get("fail")) for m in ok]))
+    print(f"{OUT.name}: {len(ok)} frames, {len(touch)} full-res tiles, canvas {W}x{H}")
 
 
 if __name__ == "__main__":

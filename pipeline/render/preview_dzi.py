@@ -93,6 +93,8 @@ INDEX = """<!doctype html>
   #layers input[type=range] { width:140px; }
   .tframe { outline:2px solid rgba(255,200,90,.9); pointer-events:none; }
   .tframe.ho { outline-color:rgba(120,200,255,.95); outline-style:dashed; }
+  .rframe { outline:6px solid #ff3030; pointer-events:none; }
+  .rframe span { position:absolute; left:0; top:0; background:#ff3030; color:#fff; font:600 12px system-ui,sans-serif; padding:2px 6px; white-space:nowrap; }
   @media (max-width:600px) { #layers { top:auto; bottom:12px; right:12px; left:12px; } }
 </style></head><body>
 <div id="v"></div>
@@ -100,6 +102,7 @@ INDEX = """<!doctype html>
 <div id="layers">
   <label><input type="checkbox" id="tOn" checked> Teacher images <span id="tN"></span> <span style="opacity:.6">(T)</span></label>
   <label>opacity <input type="range" id="tOp" min="0" max="100" value="100"></label>
+  <label><input type="checkbox" id="rOn" checked> <span style="color:#ff6060">Rejected</span> <span id="rN"></span> <span style="opacity:.6">(R)</span></label>
   <label><input type="checkbox" id="tBox"> frame outlines <span style="opacity:.6">(blue dashed = held out)</span></label>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
@@ -124,7 +127,24 @@ INDEX = """<!doctype html>
         v.addOverlay(el, new OpenSeadragon.Rect(f.x / W, f.y / W, f.w / W, f.h / W)); return el; });
       else { boxes.forEach(el => v.removeOverlay(el)); boxes = []; }
     };
-    addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') { $('tOn').checked = !$('tOn').checked; show(); } });
+    addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') { $('tOn').checked = !$('tOn').checked; show(); }
+                                       if (e.key === 'r' || e.key === 'R') { $('rOn').checked = !$('rOn').checked; $('rOn').onchange(); } });
+    // rejected frames: their own layer, always outlined in red with the failed check
+    fetch('overlay_teacher_rejected/frames.json').then(r => r.ok ? r.json() : []).then(rf => {
+      $('rN').textContent = `(${rf.length})`;
+      if (!rf.length) return;
+      let rl = null, rb = [];
+      v.addTiledImage({ tileSource: 'overlay_teacher_rejected/tiles.dzi', x: 0, width: 1, success: e => { rl = e.item; } });
+      const draw = on => {
+        rb.forEach(el => v.removeOverlay(el)); rb = [];
+        if (rl) rl.setOpacity(on ? 1 : 0);
+        if (on) rb = rf.map(f => { const el = document.createElement('div'); el.className = 'rframe'; el.title = f.n;
+          el.innerHTML = `<span>rejected: ${f.fail}</span>`;
+          v.addOverlay(el, new OpenSeadragon.Rect(f.x / W, f.y / W, f.w / W, f.h / W)); return el; });
+      };
+      $('rOn').onchange = () => draw($('rOn').checked);
+      draw(true);
+    });
   });
   v.addHandler('zoom', () => {
     const r = v.viewport.viewportToImageZoom(v.viewport.getZoom(true));
