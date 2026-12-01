@@ -127,6 +127,33 @@ def select():
     print(f"{len(frames)} frames ({reused} reused): {cats}")
 
 
+def refresh():
+    """After re-cleaning: re-crop every frame from the clean render; frames whose input changed get their
+    old output moved to out_stale/ (so `submit` re-teaches them) and any manual verdict archived."""
+    frames = json.loads((ROOT / "set.json").read_text())
+    man_p = Path("pipeline/teacher/manual_review.json")
+    man = json.loads(man_p.read_text()) if man_p.exists() else {}
+    stale = ROOT / "out_stale"
+    stale.mkdir(exist_ok=True)
+    changed = []
+    for m in frames:
+        new = {d: crop(m["x"], m["y"], d, mode) for d, mode in (("color", "RGB"), ("height", "RGBA"), ("mask", "L"))}
+        old = np.asarray(Image.open(FR / "color" / f"{m['name']}.png").convert("RGB"), np.int16)
+        diff = np.abs(np.asarray(new["color"], np.int16) - old).max(-1)
+        if (diff > 12).mean() < 0.0005:  # < ~500 px visibly changed
+            continue
+        for d, im in new.items():
+            im.save(FR / d / f"{m['name']}.png")
+        o = OUT / f"{m['name']}.png"
+        if o.exists():
+            o.replace(stale / f"{m['name']}.png")
+        if m["name"] in man:
+            man.setdefault("_archived", {})[m["name"]] = man.pop(m["name"])
+        changed.append((m["name"], round(float((diff > 12).mean()), 4)))
+    man_p.write_text(json.dumps(man, indent=1))
+    print(f"{len(changed)} frames changed input:", changed)
+
+
 # ---------- batch API ----------
 def _req(method, url, body=None, headers=None, raw=False):
     h = {"x-goog-api-key": B.key(), **(headers or {})}
@@ -168,6 +195,10 @@ def submit():
                 # real signs copied pixel-true are fine; only invented/garbled text fails (user, 2026-12-01)
                 extra = (" Copy any existing sign or painted lettering exactly as it appears, same letters, place and "
                          "orientation, or leave it as a plain blank shape. Never add, invent or alter letters or numbers.")
+            why = checks.get(m["name"], {}).get("fail") or ""
+            if why == "invented" or "water" in why or "sand" in why or "land" in why:
+                extra += (" Do not add any land, buildings, docks, roads or vegetation that are not in the image. Every "
+                          "shoreline, beach, wet sand and water edge stays exactly where it is; open water stays open water.")
             prompt = f"{B.FIDELITY}{extra}\n{B.STYLES['gouache']}\n{m['water']}"
             img = base64.b64encode((FR / "color" / f"{m['name']}.png").read_bytes()).decode()
             f.write(json.dumps({"key": m["name"], "request": {
@@ -335,4 +366,4 @@ def check():
 
 
 if __name__ == "__main__":
-    {"select": select, "submit": submit, "poll": poll, "check": check}[sys.argv[1]]()
+    {"select": select, "refresh": refresh, "submit": submit, "poll": poll, "check": check}[sys.argv[1]]()
