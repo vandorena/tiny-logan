@@ -66,7 +66,8 @@ for (const m of manifest.manifests) {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown';
   }));
-  await page.evaluate(([c, t]) => window.setup(c, t), [m.camera, token]);
+  await page.evaluate(([c, t, o]) => window.setup(c, t, o), [m.camera, token, m.render_opts || {}]);
+  if (m.render_opts) console.log('render opts:', JSON.stringify(m.render_opts));
   const probeErr = await page.evaluate(([p, s]) => window.checkProbes(p, s), [m.probes, m.shots[0]]);
   console.log(`registration check: worst probe error ${probeErr.toFixed(4)} px`);
   if (probeErr > 0.05) throw new Error('three.js camera disagrees with geo.py');

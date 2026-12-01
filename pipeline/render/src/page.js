@@ -9,12 +9,32 @@ const SIZE = 2048;
 const MISSING = 0xff00ff; // magenta = "no geometry", easy to detect
 
 let renderer, scene, camera, tiles, heightRT, heightMat, cam;
+// Optional sea-level clamp: Google's water mesh sags metres below MSL and steps between tile patches,
+// which at 30 deg tilt shifts the texture 3.77 px per metre. Raising sub-sea vertices to MSL flattens it.
+const seaUniform = { value: -1e9 }; // ellipsoidal metres; -1e9 = off
+const SEA_CLAMP = /* glsl */ `
+    w.z = max(w.z, uSea - dot(w.xy, w.xy) / (2.0 * 6371000.0)); // MSL in local ENU (curvature drop)`;
+
+function patchSeaClamp(mat) {
+  if (mat.userData.seaClamp) return;
+  mat.userData.seaClamp = true;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSea = seaUniform;
+    sh.vertexShader = 'uniform float uSea;\n' + sh.vertexShader.replace('#include <project_vertex>', `
+    vec4 w = modelMatrix * vec4(transformed, 1.0);${SEA_CLAMP}
+    vec4 mvPosition = viewMatrix * w;
+    gl_Position = projectionMatrix * mvPosition;`);
+  };
+  mat.customProgramCacheKey = () => 'seaClamp';
+  mat.needsUpdate = true;
+}
 const errors = []; // cleared only after being reported, so setup errors count against the first shot
 
 const heightVert = /* glsl */ `
+  uniform float uSea;
   out float vUp;
   void main() {
-    vec4 w = modelMatrix * vec4(position, 1.0);
+    vec4 w = modelMatrix * vec4(position, 1.0);${SEA_CLAMP}
     vUp = w.z;                       // ENU up, metres
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
@@ -42,7 +62,8 @@ window.setup = async (cameraSpec, token, opts = {}) => {
 
   heightRT = new THREE.WebGLRenderTarget(SIZE, SIZE, { samples: 0, depthBuffer: true,
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-  heightMat = new THREE.ShaderMaterial({ vertexShader: heightVert, fragmentShader: heightFrag,
+  if (opts.seaLevel != null) seaUniform.value = opts.seaLevel;
+  heightMat = new THREE.ShaderMaterial({ vertexShader: heightVert, fragmentShader: heightFrag, uniforms: { uSea: seaUniform },
     glslVersion: THREE.GLSL3, side: THREE.DoubleSide });
 
   scene = new THREE.Scene();
@@ -63,6 +84,8 @@ window.setup = async (cameraSpec, token, opts = {}) => {
   tiles.errorTarget = opts.errorTarget ?? 2;
   tiles.lruCache.minSize = 3000;
   tiles.lruCache.maxSize = 8000;
+  if (opts.seaLevel != null) tiles.addEventListener('load-model', ({ scene: m }) =>
+    m.traverse((o) => { if (o.material) [].concat(o.material).forEach(patchSeaClamp); }));
   tiles.addEventListener('load-error', (e) => errors.push(String(e.url || e.error?.message || e.error)));
 
   const m = new THREE.Matrix4().set(...cam.ecef_to_enu_rowmajor);
