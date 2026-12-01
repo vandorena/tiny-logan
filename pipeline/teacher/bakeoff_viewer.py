@@ -1,7 +1,8 @@
 """Zoomable full-resolution grid of the bake-off: columns = scenes, rows = input + 6 model/style outputs.
 
-    PYTHONPATH=. uv run --with pillow python -m pipeline.teacher.bakeoff_viewer [out_dir]
-    default out_dir: data/preview/bakeoff  ->  http://127.0.0.1:8765/bakeoff/
+    PYTHONPATH=. uv run --with pillow python -m pipeline.teacher.bakeoff_viewer [out_dir] [round_dir]
+    defaults: data/preview/bakeoff, data/teacher/bakeoff  ->  http://127.0.0.1:8765/bakeoff/
+    Rows are every <round_dir>/out/<model>/<style>/ that exists.
 """
 
 from __future__ import annotations
@@ -14,13 +15,16 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = Path("data/teacher/bakeoff")
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "data/preview/bakeoff")
+ROOT = Path(sys.argv[2] if len(sys.argv) > 2 else "data/teacher/bakeoff")
 F, GAP, LEFT, TOP, TILE = 1024, 24, 420, 150, 512
+NAMES = {"gemini-3-pro-image": "Nano Banana Pro", "gemini-nano-banana-2.1": "Nano Banana 2.1"}
+ORDER = ["pixel", "gouache", "vector", "gouache_A", "gouache_B"]
 ROWS = [("Input (cleaned render)", ROOT / "frames/color")] + [
-    (f"{m} / {s}", ROOT / "out" / mid / s)
-    for m, mid in (("Nano Banana Pro", "gemini-3-pro-image"), ("Nano Banana 2.1", "gemini-nano-banana-2.1"))
-    for s in ("pixel", "gouache", "vector")]
+    (f"{NAMES.get(md.name, md.name)} / {sd.name}", sd)
+    for md in sorted((ROOT / "out").iterdir(), key=lambda p: list(NAMES).index(p.name) if p.name in NAMES else 9)
+    if md.is_dir()
+    for sd in sorted(md.iterdir(), key=lambda p: ORDER.index(p.name) if p.name in ORDER else 9) if sd.is_dir()]
 
 
 def font(size):
@@ -83,7 +87,8 @@ def dzi(im):
     (OUT / "tiles.dzi").write_text(
         '<?xml version="1.0" encoding="UTF-8"?><Image xmlns="http://schemas.microsoft.com/deepzoom/2008" '
         f'Format="jpg" Overlap="0" TileSize="{TILE}"><Size Width="{W}" Height="{H}"/></Image>')
-    (OUT / "index.html").write_text(INDEX.replace("__W__", str(W)).replace("__H__", str(H)))
+    (OUT / "index.html").write_text(INDEX.replace("__W__", str(W)).replace("__H__", str(H))
+                                    .replace("__TITLE__", "Teacher " + ROOT.name.replace("bakeoff", "bake-off").replace("round2", "round 2")))
 
 
 INDEX = """<!doctype html>
@@ -96,7 +101,7 @@ INDEX = """<!doctype html>
   #hud span { color:#8b98a5 }
 </style></head><body>
 <div id="v"></div>
-<div id="hud"><b>Teacher bake-off</b> <span>· columns = scenes · rows = input + 6 model/style versions · __W__ × __H__ px</span><br>
+<div id="hud"><b>__TITLE__</b> <span>· columns = scenes · rows = input + 6 model/style versions · __W__ × __H__ px</span><br>
 <span id="z">scroll or pinch to zoom; full resolution at 100%</span></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
 <script>
