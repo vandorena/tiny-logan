@@ -1,12 +1,21 @@
 #!/bin/bash
-# One-time setup of the Tiny Logan training environment on Oscar.   Run on a LOGIN node:  bash setup_env.sh
+# One-time setup of the Tiny Logan training environment on Oscar.
+# Run inside a CPU interactive session (not on the login node, which Arbiter2 throttles for heavy work):
+#   interact -n 4 -m 16g -t 2:00:00
+#   bash setup_env.sh
+# Needs internet on the compute node (probe.sh --gpu reports this).
 #
-# Writes ONLY under ~/scratch/tiny-logan (nothing in home, no modules loaded, no jobs submitted, no GPU used).
+# Writes ONLY under /oscar/scratch/$USER/tiny-logan (nothing in home, no modules loaded, no GPU used).
 # Safe to re-run: every step skips work that is already done.
 # Downloads about 3 GB (container) + about 17.5 GB (model files) + Python packages. All sources are public, no login.
 set -euo pipefail
 
-ROOT="$HOME/scratch/tiny-logan"
+# real path, not the ~/scratch symlink, so the container bind resolves
+ROOT="/oscar/scratch/$USER/tiny-logan"
+
+if [[ -z "${SLURM_JOB_ID:-}" ]]; then
+  echo "Not inside a Slurm job. Start one first:  interact -n 4 -m 16g -t 2:00:00"; exit 1
+fi
 AITK_COMMIT="e811eda3e4ab1684542eafc63ad3648d8dc532d9"   # ai-toolkit version checked on 2026-12-01
 IMAGE="docker://pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime"
 SIF="$ROOT/containers/pytorch-2.13-cu130.sif"

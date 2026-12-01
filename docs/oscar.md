@@ -35,3 +35,11 @@ From `sacctmgr show qos`:
 - Only about 17.5 GB of the 123 GB repack is needed: the turbo DiT int8 (7.26 GB), the Qwen3-VL-8B text encoder int8 (9.35 GB), the VAE (0.68 GB) and the adapter (0.16 GB).
 - Container `pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime`, which **needs NVIDIA driver ≥ 580**. Driver not yet checked (`probe.sh --gpu`). Fallback tag: `2.13.0-cuda12.6-cudnn9-runtime`.
 - Setup script: `slurm/setup_env.sh`. Login node only; it writes only under `~/scratch/tiny-logan`.
+
+## Checked against CCV docs (2026-12-01)
+- QoS `gpu-debug` belongs to the `gpu-debug` partition (1 node, 8 GPUs), not to `-p gpu`. The GPU probe now uses `-p gpu` with the 48 GB constraint and default `norm-gpu`.
+- Arbiter2 throttles heavy login-node work (CPU/mem to 80% for 30 min). `setup_env.sh` now runs inside `interact -n 4 -m 16g -t 2:00:00` and exits if not in a job.
+- `~/scratch` is a symlink. Container binds use the real path `/oscar/scratch/$USER`.
+- Scratch purges files not *read* for 30 days. Copy kept checkpoints to `~/data` or locally.
+- CCV keeps prebuilt NGC containers in `/oscar/runtime/software/external/ngc-containers/`; worth checking before pulling.
+- Copy files with `scp file <user>@ssh.ccv.brown.edu:~/` (the trailing `:` matters) or via `transfer.ccv.brown.edu`.

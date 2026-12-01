@@ -1,7 +1,7 @@
 #!/bin/bash
 # Read-only probe of what this Oscar account can use. Changes nothing, installs nothing.
 # Run on an Oscar LOGIN node:   bash probe.sh
-# Optional GPU check (~5 GPU-minutes of the exploratory quota): bash probe.sh --gpu
+# Optional GPU check (one 5-minute job on a 48 GB card, normal gpu queue): bash probe.sh --gpu
 
 echo "== account, partitions, QOS limits =="
 myaccount 2>/dev/null || echo "(myaccount not available)"
@@ -23,7 +23,7 @@ module avail cuda 2>&1 | tail -5
 
 if [[ "$1" == "--gpu" ]]; then
   echo; echo "== 5-minute GPU job: which card do we get, and does a compute node have internet? =="
-  srun -p gpu --qos=gpu-debug --constraint="l40s|a40|a6000" --gres=gpu:1 -c 2 --mem=8G -t 00:05:00 bash -c '
+  srun -p gpu --constraint="l40s|a40|a6000" --gres=gpu:1 -c 2 --mem=8G -t 00:05:00 bash -c '
     hostname; nvidia-smi --query-gpu=name,driver_version,memory.total,power.limit,clocks.max.sm --format=csv
     curl -s -o /dev/null -w "compute->huggingface.co %{http_code}\n" -m 10 https://huggingface.co || echo "compute node: no internet"'
 fi

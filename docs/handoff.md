@@ -74,7 +74,7 @@ The project is an isometric illustrated map of Boston Logan, the harbour and dow
 - All of these re-painted cleanly.
 - Airfield hold-short text was garbled twice, so the third try asked for blank lettering.
 - The hangar frame `f+03072_-03072` was redone to keep the real JetBlue and American signs.
-- Minor issue to check: `f+00000_-01024` came out with slightly blue-tinted tarmac.
+- `f+00000_-01024` has slightly blue-tinted tarmac; the user chose to leave it for post-processing.
 
 ## Oscar (see `docs/oscar.md`)
 - QoS `norm-gpu`: 2 GPUs, 12 CPUs, 192 GB. **No walltime and no GPU-minute cap.** `gpu-debug`: 1 hour maximum.
@@ -91,8 +91,8 @@ The project is an isometric illustrated map of Boston Logan, the harbour and dow
 - `slurm/setup_env.sh` is written but **not yet run**. It writes only under `~/scratch/tiny-logan`: container, pinned ai-toolkit, venv, model files.
 
 ## Next steps
-1. **The user** runs `bash probe.sh --gpu` on Oscar (≤5 GPU-minutes, after copying the new probe.sh). Container `pytorch:2.13.0-cuda13.0` needs **driver ≥ 580**; otherwise switch `IMAGE` in `setup_env.sh` to `2.13.0-cuda12.6-cudnn9-runtime`.
-2. **The user** runs `bash setup_env.sh` on the login node (15–30 min). Then check the printed versions and disk use.
+1. **The user** copies the new probe.sh (`scp slurm/probe.sh <user>@ssh.ccv.brown.edu:~/`, trailing `:` matters) and runs `bash probe.sh --gpu` (one 5-minute job on `-p gpu`, 48 GB card). Container `pytorch:2.13.0-cuda13.0` needs **driver ≥ 580**; otherwise switch `IMAGE` in `setup_env.sh` to `2.13.0-cuda12.6-cudnn9-runtime`.
+2. **The user** starts `interact -n 4 -m 16g -t 2:00:00` and runs `bash setup_env.sh` there (15–30 min; needs compute-node internet). Then check the printed versions and disk use.
 3. **Claude:**
    - Write the LoRA config: edit mode, control = cleaned render and target = teacher output; rank 32, lr 1e-4, about 3000 steps, checkpoints every 500; 1024 px; exclude holdout frames.
    - Write `slurm/train.sbatch` with `--time` about 12 h, `HF_HUB_OFFLINE=1` and the 48 GB constraint.
