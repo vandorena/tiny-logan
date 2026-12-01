@@ -26,5 +26,9 @@
  "f+09216_-07168": {
   "verdict": "reject",
   "note": "land added in water (lot with cars by Tobin pier)"
+ },
+ "f+08192_+00000": {
+  "verdict": "reject",
+  "note": "sand painted as grass; wet sand painted as water (shoreline moved)"
  }
 }
