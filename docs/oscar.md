@@ -44,3 +44,10 @@ From `sacctmgr show qos`:
 - Scratch purges files not *read* for 30 days. Copy kept checkpoints to `~/data` or locally.
 - CCV keeps prebuilt NGC containers in `/oscar/runtime/software/external/ngc-containers/`; worth checking before pulling.
 - Copy files with `scp file <user>@ssh.ccv.brown.edu:~/` (the trailing `:` matters) or via `transfer.ccv.brown.edu`.
+
+## Setup result (2026-12-01, `setup_env.sh` in an interact session)
+- Container: torch 2.13.0+cu126, torchvision 0.28.0+cu126, torchaudio 2.11.0+cu126 (kept by constraints file).
+- venv: diffusers 0.39.0.dev0 (commit c943837), transformers 5.5.3, huggingface_hub 1.23.0 (pinned by ai-toolkit; do not `hf update`).
+- Snapshots: `Qwen/Qwen-Image-2.1` d26bb61, `ostris/qwen_image_2_turbo_training_adapter` bf44edf.
+- Disk: container 3.6 G, code 81 M, venv 1.6 G, models 17 G, hf 183 M (about 22.5 G of 512 G).
+- Harmless warnings: `huggingface-hub 1.23.0 does not provide the extra 'cli'` (hf is built in), `spin requires click<8.4` (container build tool, unused), unauthenticated HF requests.

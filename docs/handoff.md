@@ -88,11 +88,11 @@ The project is an isometric illustrated map of Boston Logan, the harbour and dow
   - configs from `Qwen/Qwen-Image-2.1`
   - about 17.5 GB to download
 - `slurm/probe.sh` was run (no `--gpu`). It has since been updated: `--gpu` now prints the **driver version**, uses the debug QoS, and only takes 48 GB cards.
-- `slurm/setup_env.sh` is written but **not yet run**. It writes only under `~/scratch/tiny-logan`: container, pinned ai-toolkit, venv, model files.
+- `slurm/setup_env.sh` has been **run successfully**. It writes only under `~/scratch/tiny-logan`: container, pinned ai-toolkit, venv, model files.
 
 ## Next steps
 1. ~~GPU probe~~ done: A40, driver 575.57.08, compute nodes have internet. `setup_env.sh` now uses the `2.13.0-cuda12.6-cudnn9-runtime` container.
-2. **The user** starts `interact -n 4 -m 16g -t 2:00:00` and runs `bash setup_env.sh` there (15–30 min; needs compute-node internet). Then check the printed versions and disk use.
+2. ~~Setup~~ done in an interact session; versions and disk use in `docs/oscar.md`. Then check the printed versions and disk use.
 3. **Claude:**
    - Write the LoRA config: edit mode, control = cleaned render and target = teacher output; rank 32, lr 1e-4, about 3000 steps, checkpoints every 500; 1024 px; exclude holdout frames.
    - Write `slurm/train.sbatch` with `--time` about 12 h, `HF_HUB_OFFLINE=1` and the 48 GB constraint.
