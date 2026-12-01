@@ -183,29 +183,76 @@ def _nblur(img, w, sigma):
     return num / (den[..., None] if img.ndim == 3 else den)
 
 
-def find_shadows(col, paved, removed):
-    """Baked aircraft shadows: dark blobs on pavement next to a removed object."""
+def find_shadows(col, paved, removed, rel, lab, ids, keep):
+    """Baked aircraft shadows. A shadow is the aircraft's own shape projected along the sun:
+    ground point (x, y + rel*PXM) moved by rel * (sx, sy) px. One sun vector per shot (all shadows in a
+    photo patch share it) is found by grid search for the darkest projected footprint; the predicted
+    shadow is then removed only where pavement is really darker than its surroundings."""
     lum = cv2.cvtColor(col, cv2.COLOR_RGB2GRAY).astype(np.float32)
-    ok = (paved & ~removed).astype(np.float32)
+    H, W = lum.shape
+    ok = (paved & ~removed & ~keep).astype(np.float32)
     small = cv2.resize(lum, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
     okm = cv2.resize(ok, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
-    bg = cv2.resize(_nblur(small, okm, 6), lum.shape[::-1], interpolation=cv2.INTER_LINEAR)
-    dark = paved & (lum < bg * 0.72) & ~removed
-    near = ndi.binary_dilation(removed, iterations=80)
-    lab, n = ndi.label(dark)
-    if not n:
-        return np.zeros_like(dark)
-    idx = np.arange(1, n + 1)
-    area = ndi.sum(np.ones_like(lab), lab, idx)
-    touch = ndi.maximum(near, lab, idx) > 0
-    keep = touch & (area >= 150) & (area <= 60000)
-    return ndi.binary_dilation(np.isin(lab, idx[keep]), iterations=3)
+    bg = cv2.resize(_nblur(small, okm, 6), (W, H), interpolation=cv2.INTER_LINEAR)
+    ratio = lum / np.maximum(bg, 1.0)
+    usable = paved & ~removed & ~keep
+    pts = []  # (x, ground y, height) of object pixels, subsampled
+    for i in ids:
+        ys, xs = np.nonzero(lab == i)
+        if len(ys) < 300:
+            continue
+        sel = slice(None, None, max(1, len(ys) // 1500))
+        ys, xs = ys[sel], xs[sel]
+        h = np.clip(rel[ys, xs], 0, MAX_REL)
+        pts.append((xs.astype(np.float32), ys + h * PXM, h))
+    if not pts:
+        return np.zeros_like(removed), ratio
+    X = np.concatenate([p[0] for p in pts]); Y = np.concatenate([p[1] for p in pts]); Hh = np.concatenate([p[2] for p in pts])
+    best, bs = (1e9, None), None
+    for ang in np.deg2rad(np.arange(0, 360, 10)):
+        for mag in (0.75, 1.25, 1.75, 2.5, 3.5, 4.5, 6.0, 8.0):
+            px = np.round(X + Hh * mag * np.cos(ang)).astype(int); py = np.round(Y + Hh * mag * np.sin(ang)).astype(int)
+            inb = (px >= 0) & (px < W) & (py >= 0) & (py < H)
+            px, py = px[inb], py[inb]
+            u = usable[py, px]
+            if u.sum() < 200:
+                continue
+            score = float(np.median(ratio[py[u], px[u]]))
+            if score < best[0]:
+                best = (score, (mag * np.cos(ang), mag * np.sin(ang)))
+    if best[1] is None or best[0] > 0.93:  # no consistent shadow in this shot
+        return np.zeros_like(removed), ratio
+    sxv, syv = best[1]
+    # predicted shadow from ALL object pixels (not subsampled), then closed into solid shapes
+    pred = np.zeros_like(removed)
+    ys, xs = np.nonzero(np.isin(lab, ids))
+    h = np.clip(rel[ys, xs], 0, MAX_REL)
+    py = np.round(ys + h * PXM + h * syv).astype(int); px = np.round(xs + h * sxv).astype(int)
+    inb = (px >= 0) & (px < W) & (py >= 0) & (py < H)
+    pred[py[inb], px[inb]] = True
+    pred = ndi.binary_closing(pred, iterations=3)
+    pred = ndi.binary_dilation(pred, iterations=6)  # sun-vector error and soft penumbra
+    dark = cv2.GaussianBlur(ratio, (0, 0), 2) < 0.94
+    sh = ndi.binary_dilation(pred & dark & paved & ~keep, iterations=3) | (pred & ndi.binary_dilation(pred & dark, iterations=2) & paved & ~keep)
+    # second pass: compact dark leftovers (thin tails / wingtips whose mesh height is too low) near the
+    # predicted shadow. Size-capped so whole asphalt areas next to concrete never qualify.
+    zone = ndi.binary_dilation(pred | removed, iterations=40)
+    d2 = (cv2.GaussianBlur(ratio, (0, 0), 1.5) < 0.86) & paved & ~keep & ~sh & ~removed
+    lab2, n2 = ndi.label(d2)
+    if n2:
+        i2 = np.arange(1, n2 + 1)
+        area = ndi.sum(np.ones_like(lab2), lab2, i2)
+        inz = ndi.mean(zone, lab2, i2)
+        sh |= ndi.binary_dilation(np.isin(lab2, i2[(area >= 30) & (area <= 6000) & (inz > 0.8)]), iterations=3)
+    return sh, ratio
 
 
-def fill_tarmac(col, m):
-    """Smooth local pavement colour + fine texture borrowed from nearby clean pavement."""
+def fill_tarmac(col, m, src=None):
+    """Smooth local pavement colour + fine texture borrowed from nearby clean pavement.
+    `src` limits where colour/texture may come from (pavement only, never terminals or jet bridges)."""
     c = col.astype(np.float32)
-    w = (~m).astype(np.float32)
+    srcm = ~m if src is None else (~m & src)
+    w = srcm.astype(np.float32)
     base = _nblur(c, w, 12)
     far = _nblur(c, w, 40)
     base = np.where((cv2.GaussianBlur(w, (73, 73), 12) > 0.05)[..., None], base, far)
@@ -221,7 +268,7 @@ def fill_tarmac(col, m):
             sy, sx = ys + dy, xs + dx
             inb = (sy >= 0) & (sy < H) & (sx >= 0) & (sx < W)
             ys, xs, sy, sx = ys[inb], xs[inb], sy[inb], sx[inb]
-            good = ~m[sy, sx]
+            good = srcm[sy, sx]
             tex[ys[good], xs[good]] = hf[sy[good], sx[good]]
             todo[ys[good], xs[good]] = False
     out = np.clip(base + 0.8 * tex, 0, 255)
@@ -245,6 +292,7 @@ def clean(args):
         idx = ndi.distance_transform_edt(bad, return_distances=False, return_indices=True)
         hgt = hgt[tuple(idx)]
     remove = np.zeros_like(holes)
+    fill_src = None
     stats = {"holes_px": int(holes[pad:pad + SHOT, pad:pad + SHOT].sum())}
     if airport:
         if _OSM is None:
@@ -287,18 +335,20 @@ def clean(args):
             top = ndi.maximum(rel, lab, idx)
             ok = (area >= 40) & (area <= 120000) & (frac_paved >= 0.5) & (top <= MAX_REL)
             remove = np.isin(lab, idx[ok])
-            remove = ndi.binary_dilation(remove, iterations=5) & have
-            shadow = find_shadows(col, paved, remove)
+            remove = ndi.binary_dilation(remove, iterations=7) & have
+            shadow, ratio = find_shadows(col, paved, remove, rel, lab, idx[ok], keep)
             stats.update(objects=int(ok.sum()), removed_px=int(remove[pad:pad + SHOT, pad:pad + SHOT].sum()),
                          shadow_px=int(shadow[pad:pad + SHOT, pad:pad + SHOT].sum()))
             hgt = np.where(remove, ground, hgt)
             remove |= shadow
+            # ground-level pavement only, and never shadow-dark pixels (they would spread shadow colour into the hole)
+            fill_src = paved & ~keep & (np.abs(rel) < 1.0) & ~ndi.binary_dilation(cv2.GaussianBlur(ratio, (0, 0), 3) < 0.88, iterations=4)
     small_holes = ndi.binary_dilation(holes, iterations=1) & have
     if small_holes.any():  # pinholes: classic inpaint is fine at 1-3 px
         bgr = cv2.inpaint(cv2.cvtColor(col, cv2.COLOR_RGB2BGR), small_holes.astype(np.uint8), 3, cv2.INPAINT_TELEA)
         col = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     if remove.any():
-        col = fill_tarmac(col, remove & have)
+        col = fill_tarmac(col, remove & have, fill_src)
     crop = (slice(pad, pad + SHOT), slice(pad, pad + SHOT))
     m = np.zeros((SHOT, SHOT), np.uint8)
     m[holes[crop]] = 2
