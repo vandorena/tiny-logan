@@ -10,3 +10,9 @@
 - Round 2 (20 random frames, $1.34): A is crisper and B is looser. The user picked **A**, the original gouache prompt, for the full set, run through the Gemini Batch API ($0.0168 per image).
 - Before the full run: add the unmapped Logan aprons to cleaning (an aircraft survived on a cargo apron) and add a text check (real building signs come through as half-legible text).
 - The 11 bake-off and 20 round-2 frames already have A outputs and are reused.
+
+## 2026-12-01: Real text in teacher output is OK
+- User: real signs copied faithfully (right orientation, pixel-true, e.g. "BC HIGH") are fine.
+- The text check now rejects only **invented or garbled** text. An output word passes if OCR finds similar text (similarity ≥ 0.7) within 12 px of the same spot in the input.
+- The retry prompt now says to copy existing lettering exactly or leave it blank, and never to add or alter letters.
+- Result: 6 of 322 rejected (5 garbled airfield text, 1 boat shift), down from 11.

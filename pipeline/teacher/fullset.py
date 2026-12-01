@@ -165,8 +165,9 @@ def submit():
             extra = ""
             if checks.get(m["name"], {}).get("fail") == "text":
                 # all lettering blank, incl. hold-short / runway text: post-processing paints real designators
-                extra = (" Absolutely no letters, numbers or readable signs anywhere: paint every sign, logo and "
-                         "painted ground lettering as a plain blank shape of the same colour and size.")
+                # real signs copied pixel-true are fine; only invented/garbled text fails (user, 2026-12-01)
+                extra = (" Copy any existing sign or painted lettering exactly as it appears, same letters, place and "
+                         "orientation, or leave it as a plain blank shape. Never add, invent or alter letters or numbers.")
             prompt = f"{B.FIDELITY}{extra}\n{B.STYLES['gouache']}\n{m['water']}"
             img = base64.b64encode((FR / "color" / f"{m['name']}.png").read_bytes()).decode()
             f.write(json.dumps({"key": m["name"], "request": {
@@ -256,7 +257,22 @@ def text_boxes(path):
         from rapidocr_onnxruntime import RapidOCR
         _ocr = RapidOCR()
     res, _ = _ocr(str(path))
-    return [(t, float(s)) for _, t, s in (res or []) if float(s) > 0.75 and len(t.strip()) >= 3]
+    return [(t, float(s), tuple(np.mean(np.array(b, float), 0))) for b, t, s in (res or [])
+            if float(s) > 0.75 and len(t.strip()) >= 3]
+
+
+def faithful_text(out_boxes, in_boxes, max_px=12.0, min_sim=0.7):
+    """Split output text into (faithful, invented). Faithful = the same words (allowing OCR noise) at the
+    same spot in the input: real signs copied pixel-true and upright are fine (user, 2026-12-01)."""
+    from difflib import SequenceMatcher
+
+    norm = lambda t: "".join(ch for ch in t.upper() if ch.isalnum())
+    ok, bad = [], []
+    for t, sc, c in out_boxes:
+        hit = any(np.hypot(c[0] - c2[0], c[1] - c2[1]) <= max_px and SequenceMatcher(None, norm(t), norm(t2)).ratio() >= min_sim
+                  for t2, _, c2 in in_boxes)
+        (ok if hit else bad).append((t, sc))
+    return ok, bad
 
 
 def struct_edges(g):
@@ -288,7 +304,7 @@ def check():
         skeep = float((sa & (cv2.dilate(sb.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0)).sum() / max(sa.sum(), 1))
         hsv = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2HSV)
         neon = float(((hsv[..., 1] > 200) & (hsv[..., 2] > 200)).mean())
-        txt = text_boxes(p)
+        txt_ok, txt = faithful_text(text_boxes(p), text_boxes(FR / "color" / f"{m['name']}.png"))
         if m["tests"] == "airport" or "runway" in m["name"]:
             txt = [t for t in txt if not all(ch in "0123456789LRC " for ch in t[0])]  # runway numbers are allowed
         featureless = ea.sum() < 2000  # open water: shift/edge scores are meaningless
@@ -302,7 +318,7 @@ def check():
         elif txt:
             fail = "text"
         res[m["name"]] = dict(shift_px=round(float(np.hypot(dx, dy)), 2), edge_keep=round(keep, 3), struct_keep=round(skeep, 3), neon=round(neon, 4),
-                              text=txt[:5], fail=fail, tries=tries(m["name"]))
+                              text=txt[:5], text_ok=txt_ok[:5], fail=fail, tries=tries(m["name"]))
     (ROOT / "checks.json").write_text(json.dumps(res, indent=1))
     fails = {k: v["fail"] for k, v in res.items() if v["fail"]}
     print(f"{len(res)} checked, {len(fails)} failing: " + json.dumps({f: sum(1 for v in fails.values() if v == f) for f in set(fails.values())}))
