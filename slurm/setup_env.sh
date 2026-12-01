@@ -73,7 +73,21 @@ echo "   keeping: $(tr '\n' ' ' < "$CON")"
 run "${PIP[@]}" install --quiet -r "$REQ" -c "$CON" "huggingface_hub[cli]"
 # make sure the hf command lands in the venv even if huggingface_hub was already in the container
 [[ -x "$ROOT/venv/bin/hf" ]] || run "${PIP[@]}" install --quiet --no-deps --force-reinstall "huggingface_hub[cli]"
+# opencv-python (the GUI build) needs libgthread/GLib, which the slim container lacks; swap in the
+# headless build of the same version (same cv2 module). Both share the cv2 folder, so the headless
+# one is force-reinstalled after the GUI one is removed.
+CV_VER=$(run "${PIP[@]}" show opencv-python 2>/dev/null | awk '/^Version:/{print $2}' || true)
+if [[ -n "$CV_VER" ]]; then
+  run "${PIP[@]}" uninstall --quiet -y opencv-python
+  run "${PIP[@]}" install --quiet --force-reinstall --no-deps "opencv-python-headless==$CV_VER"
+fi
+run "$ROOT/venv/bin/python" -c "import cv2; print('   cv2', cv2.__version__)"
 run "$ROOT/venv/bin/python" -c "import torch, diffusers, transformers; print('   ok: torch', torch.__version__, '| diffusers', diffusers.__version__, '| transformers', transformers.__version__)"
+# import everything run.py imports, to catch missing system libraries here rather than in a GPU job
+( cd "$ROOT/code/ai-toolkit" && run "$ROOT/venv/bin/python" -c "
+from jobs import ExtensionJob
+from extensions_built_in.diffusion_models import QwenImage2Model
+print('   ok: ai-toolkit imports')" )
 
 echo "== 5. model files (about 17.5 GB, only what training loads)"
 HF="$ROOT/venv/bin/hf"
