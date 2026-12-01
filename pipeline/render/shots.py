@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--m-per-px", type=float, default=0.23)
     ap.add_argument("--out", default=None)
     ap.add_argument("--limit", type=int, default=0, help="only first N grid shots (smoke test)")
+    ap.add_argument("--extend-rows", type=int, default=0,
+                    help="append N rows below an EXISTING manifest (same columns, same camera); never rewrites existing shots")
     a = ap.parse_args()
 
     if a.headings:
@@ -80,6 +82,29 @@ def main():
         return
 
     cam = Camera(m_per_px=a.m_per_px)
+    if a.extend_rows:
+        out = Path(a.out or "data/render/main/manifest.json")
+        doc = json.loads(out.read_text())
+        m = doc["manifests"][0]
+        if m["camera"] != camera_spec(cam):
+            raise SystemExit("camera in existing manifest differs from geo.Camera(); refusing to extend")
+        shots = m["shots"]
+        ids = {s["id"] for s in shots}
+        xs = sorted({s["x"] for s in shots})
+        ybot = max(s["y"] for s in shots) + SHOT
+        added = 0
+        for r in range(a.extend_rows):
+            py = ybot + r * SHOT
+            for px in xs:
+                sid = f"{px // SHOT:+04d}_{py // SHOT:+04d}"
+                assert sid not in ids
+                shots.append(dict(id=sid, x=px, y=py, w=SHOT, h=SHOT))
+                added += 1
+        tmp = out.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, indent=1))
+        tmp.replace(out)
+        print(f"extended {out}: +{added} shots -> {len(shots)} total")
+        return
     shots = grid_shots(cam)
     if a.limit:
         # take shots from the middle of the map, where Logan is

@@ -122,6 +122,8 @@ class Camera:
         return np.cos(np.radians(self.tilt_deg)) / self.m_per_px
 
 
+# NOTE: the canonical canvas is data/render/main/manifest.json (extended +5 rows east to ~-70.907).
+# Do not regenerate the main grid from AOI, or shot positions may shift.
 # Area of interest: Logan + East Boston + Winthrop + Inner Harbor + Seaport + North End/FiDi + Charlestown.
 AOI = dict(lat_min=42.335, lat_max=42.390, lon_min=-71.075, lon_max=-70.975)
 
