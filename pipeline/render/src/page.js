@@ -9,6 +9,7 @@ const SIZE = 2048;
 const MISSING = 0xff00ff; // magenta = "no geometry", easy to detect
 
 let renderer, scene, camera, tiles, heightRT, heightMat, cam;
+let cullCam = null, cullPad = 0; // with the sea clamp, raised water comes from tiles just outside the frame
 // Optional sea-level clamp: Google's water mesh sags metres below MSL and steps between tile patches,
 // which at 30 deg tilt shifts the texture 3.77 px per metre. Raising sub-sea vertices to MSL flattens it.
 const seaUniform = { value: -1e9 }; // ellipsoidal metres; -1e9 = off
@@ -93,7 +94,11 @@ window.setup = async (cameraSpec, token, opts = {}) => {
   tiles.group.matrix.copy(m);
   tiles.group.updateMatrixWorld(true);
   scene.add(tiles.group);
-  tiles.setCamera(camera);
+  if (opts.seaLevel != null) {
+    cullPad = opts.cullPadPx ?? 128;
+    cullCam = camera.clone();
+    tiles.setCamera(cullCam);
+  } else tiles.setCamera(camera);
   return true;
 };
 
@@ -104,7 +109,14 @@ function setFrustum(shot) {
   camera.top = -shot.y * s;
   camera.bottom = -(shot.y + shot.h) * s;
   camera.updateProjectionMatrix();
-  tiles.setResolutionFromRenderer(camera, renderer);
+  if (cullCam) {
+    // same pose and pixel size, frame padded on every side, so LOD choice matches the unpadded camera
+    const p = cullPad * s;
+    Object.assign(cullCam, { left: camera.left - p, right: camera.right + p, top: camera.top + p, bottom: camera.bottom - p });
+    cullCam.updateProjectionMatrix();
+    cullCam.updateMatrixWorld(true);
+    tiles.setResolution(cullCam, shot.w + 2 * cullPad, shot.h + 2 * cullPad);
+  } else tiles.setResolutionFromRenderer(camera, renderer);
 }
 
 // Registration self-check: project ENU probes with the three.js camera, compare to geo.py.
