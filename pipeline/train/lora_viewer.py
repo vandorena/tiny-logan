@@ -1,9 +1,10 @@
 """LoRA sample viewer: per held-out frame, a swipe slider between an older and a newer training step.
 
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with shapely --with opencv-python-headless \
-      python -m pipeline.train.lora_viewer [samples_dir]      ->  http://127.0.0.1:8765/lora/
+      python -m pipeline.train.lora_viewer      ->  http://127.0.0.1:8765/lora/
 
-samples_dir defaults to data/oscar/v1_samples (ai-toolkit names: <time>__<step:09d>_<i>.jpg, i = SAMPLES index).
+Reads every data/oscar/<run>_samples folder (v1, v2, ...; ai-toolkit names: <time>__<step:09d>_<i>.jpg,
+i = SAMPLES index). Compare a step with the previous step, step 0, the render, the teacher or another run.
 Rerun after copying new checkpoints' samples. Rebuilding the main preview wipes data/preview; rerun this after it.
 """
 
@@ -46,20 +47,20 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),
 </style></head><body>
 <header>
   <h1>LoRA samples</h1>
+  <label>run <select id="run"></select></label>
   <label>newer step <input id="step" type="range" min="0" step="1"> <b class="step" id="stepv"></b></label>
-  <label>compare with <select id="vs">
-    <option value="prev">previous step</option><option value="first">step 0 (untrained)</option>
-    <option value="render">render (input)</option><option value="teacher">teacher</option></select></label>
+  <label>compare with <select id="vs"></select></label>
   <span class="hint">drag on an image: left = older, right = newer · ← → change step</span>
 </header>
 <main id="grid"></main>
 <script>
 const D = __DATA__;
-const steps = D.steps, $ = id => document.getElementById(id);
-const range = $("step"), vs = $("vs");
-range.max = steps.length - 1; range.value = steps.length - 1;
+const $ = id => document.getElementById(id);
+const range = $("step"), vs = $("vs"), runSel = $("run");
+const runs = Object.keys(D.runs);
+runSel.innerHTML = runs.map(r => `<option>${r}</option>`).join("");
 let x = 50;
-const cards = D.frames.map(f => {
+const cards = D.frames.map((f, fi) => {
   const c = document.createElement("div"); c.className = "card";
   c.innerHTML = `<h2>${f.name}<span>${f.label}</span></h2><div class="cmp" style="--x:50%">
     <img class="new" alt=""><img class="old" alt=""><div class="bar"></div>
@@ -71,64 +72,91 @@ const cards = D.frames.map(f => {
     document.querySelectorAll(".cmp").forEach(el => el.style.setProperty("--x", x + "%")); };
   cmp.addEventListener("pointerdown", e => { cmp.setPointerCapture(e.pointerId); move(e); });
   cmp.addEventListener("pointermove", e => { if (e.buttons) move(e); });
-  return {f, cmp};
+  return {fi, f, cmp};
 });
-function src(f, s) { return s === "render" ? f.render : s === "teacher" ? f.teacher : f.steps[s]; }
-function name(s) { return s === "render" ? "render" : s === "teacher" ? "teacher" : "step " + s; }
-function draw() {
-  const i = +range.value, n = steps[i];
-  const o = vs.value === "prev" ? steps[Math.max(0, i - 1)] : vs.value === "first" ? steps[0] : vs.value;
-  $("stepv").textContent = n;
-  for (const {f, cmp} of cards) {
-    cmp.querySelector(".new").src = src(f, n) || "";
-    cmp.querySelector(".old").src = src(f, o) || "";
-    cmp.querySelector(".tl").textContent = name(o);
-    cmp.querySelector(".tr").textContent = name(n);
-  }
-  try { localStorage.setItem("lora-vs", vs.value); } catch (e) {}
+const steps = r => D.runs[r].steps;
+// a run's image for a step; for another run, the latest step it has at or below that step
+function pick(fi, r, s) {
+  const have = steps(r).filter(t => t <= s && D.runs[r].img[fi][t]);
+  if (!have.length) return null;
+  const t = have[have.length - 1];
+  return {src: D.runs[r].img[fi][t], tag: `${r} step ${t}`};
 }
-try { const v = localStorage.getItem("lora-vs"); if (v) vs.value = v; } catch (e) {}
-range.oninput = draw; vs.onchange = draw;
+function fillVs() {
+  const keep = vs.value, r = runSel.value;
+  const opts = [["prev", "previous step"], ["first", "step 0 (untrained)"], ["render", "render (input)"], ["teacher", "teacher"]]
+    .concat(runs.filter(o => o !== r).map(o => ["run:" + o, `${o}, same step`]));
+  vs.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  if (opts.some(o => o[0] === keep)) vs.value = keep;
+}
+function setRun() {
+  const st = steps(runSel.value);
+  range.max = st.length - 1; range.value = st.length - 1; fillVs(); draw();
+}
+function draw() {
+  const r = runSel.value, st = steps(r), i = Math.min(+range.value, st.length - 1), n = st[i];
+  $("stepv").textContent = n;
+  for (const {fi, f, cmp} of cards) {
+    const nw = pick(fi, r, n);
+    let old;
+    if (vs.value === "render") old = {src: f.render, tag: "render"};
+    else if (vs.value === "teacher") old = {src: f.teacher, tag: "teacher"};
+    else if (vs.value === "first") old = pick(fi, r, st[0]);
+    else if (vs.value.startsWith("run:")) old = pick(fi, vs.value.slice(4), n);
+    else old = pick(fi, r, st[Math.max(0, i - 1)]);
+    cmp.querySelector(".new").src = nw ? nw.src : "";
+    cmp.querySelector(".old").src = old ? old.src : "";
+    cmp.querySelector(".tl").textContent = old ? old.tag : "(none)";
+    cmp.querySelector(".tr").textContent = nw ? nw.tag : "(none)";
+  }
+  try { localStorage.setItem("lora-view", JSON.stringify({run: r, vs: vs.value})); } catch (e) {}
+}
+try { const v = JSON.parse(localStorage.getItem("lora-view") || "{}");
+  if (v.run && runs.includes(v.run)) runSel.value = v.run; fillVs(); if (v.vs) vs.value = v.vs; } catch (e) {}
+runSel.onchange = setRun; range.oninput = draw; vs.onchange = draw;
 addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
   if (e.key === "ArrowRight") range.value = Math.min(+range.max, +range.value + 1);
   else if (e.key === "ArrowLeft") range.value = Math.max(0, +range.value - 1);
   else return;
   draw();
 });
-draw();
+setRun();
 </script></body></html>
 """
 
 
-def build(src: Path):
+def build(root: Path = Path("data/oscar")):
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "img").mkdir(parents=True)
-    prompts = json.loads(Path("data/lora/holdout/prompts.json").read_text())
-    sets = json.loads(Path("data/teacher/full/set.json").read_text())
-    meta = {m["name"]: m for m in sets}
+    meta = {m["name"]: m for m in json.loads(Path("data/teacher/full/set.json").read_text())}
     frames = [{"name": n, "label": meta[n]["holdout"] or "", "render": f"img/{n}_render.png",
-               "teacher": f"img/{n}_teacher.png", "steps": {}} for n in SAMPLES]
+               "teacher": f"img/{n}_teacher.png"} for n in SAMPLES]
     for f in frames:
         shutil.copy2(f"data/lora/holdout/control/{f['name']}.png", OUT / f["render"])
         shutil.copy2(f"data/lora/holdout/target/{f['name']}.png", OUT / f["teacher"])
-    steps = set()
-    for p in sorted(src.glob("*.jpg")):
-        m = NAME.search(p.name)
-        if not m:
+    runs = {}
+    for d in sorted(root.glob("*_samples")):
+        run = d.name.removesuffix("_samples")
+        if run == "smoke":  # 30-step test, one frame only
             continue
-        step, i = int(m.group(1)), int(m.group(2))
-        if i >= len(frames):
-            continue
-        rel = f"img/{frames[i]['name']}_{step:05d}.jpg"
-        shutil.copy2(p, OUT / rel)
-        frames[i]["steps"][step] = rel
-        steps.add(step)
-    assert prompts.keys() >= set(SAMPLES)
-    data = {"steps": sorted(steps), "frames": frames}
-    (OUT / "index.html").write_text(PAGE.replace("__DATA__", json.dumps(data)))
-    print(f"steps {sorted(steps)} -> {OUT / 'index.html'}  (http://127.0.0.1:8765/lora/)")
+        img, steps = [{} for _ in frames], set()
+        for p in sorted(d.glob("*.jpg")):  # top level only: ignores grids and nested copies
+            m = NAME.search(p.name)
+            if not m or int(m.group(2)) >= len(frames):
+                continue
+            step, i = int(m.group(1)), int(m.group(2))
+            rel = f"img/{run}_{frames[i]['name']}_{step:05d}.jpg"
+            shutil.copy2(p, OUT / rel)
+            img[i][step] = rel
+            steps.add(step)
+        if steps:
+            runs[run] = {"steps": sorted(steps), "img": img}
+            print(f"{run}: steps {sorted(steps)}")
+    (OUT / "index.html").write_text(PAGE.replace("__DATA__", json.dumps({"runs": runs, "frames": frames})))
+    print(f"-> {OUT / 'index.html'}  (http://127.0.0.1:8765/lora/)")
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1] if len(sys.argv) > 1 else "data/oscar/v1_samples"))
+    build(Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data/oscar"))
