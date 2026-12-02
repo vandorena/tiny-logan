@@ -62,3 +62,4 @@
 - The container has no `git`. ai-toolkit pins diffusers as `git+https://…@c943837`; `setup_env.sh` rewrites it to the GitHub zip archive of the same commit, and pins torch to the container version with a constraints file.
 - `opencv-python` (GUI build) fails in the slim container (`libgthread-2.0.so.0` missing); `setup_env.sh` swaps in `opencv-python-headless` of the same version and test-imports the ai-toolkit job chain.
 - ai-toolkit `extensions_built_in.diffusion_models` cannot be imported on a CPU node (OmniGen2 calls `torch.cuda.current_device()` at import). Test it only on GPU nodes.
+- Training cannot run with `HF_HUB_OFFLINE=1`: `Qwen/Qwen-Image-2.1/processor` has no `config.json`, which the tokenizer loader looks up; offline that is a hard error. `train.sbatch` runs online (cache first). Smoke test 9889764 got past DiT + adapter loading before this.

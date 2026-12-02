@@ -18,9 +18,11 @@ CFG="$TL_ROOT/train/lora_gouache.yaml"
 [[ "${1:-}" == "smoke" ]] && CFG="$TL_ROOT/train/lora_gouache_smoke.yaml"
 SIF="$TL_ROOT/containers/pytorch-2.13-cu126.sif"
 
-# everything is already downloaded: never touch the network during training
+# weights are already on scratch and ai-toolkit reads the cache first. Not offline: transformers looks
+# up optional files that Qwen/Qwen-Image-2.1 does not have (processor/config.json), and offline it cannot
+# tell "missing on the hub" from "not downloaded". Compute nodes reach huggingface.co (probe 2026-12-01).
 export HF_HOME="$TL_ROOT/hf" MODELS_PATH="$TL_ROOT/models"
-export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+export HF_HUB_DISABLE_TELEMETRY=1
 export PYTHONUNBUFFERED=1
 
 echo "job $SLURM_JOB_ID on $(hostname), config $CFG"

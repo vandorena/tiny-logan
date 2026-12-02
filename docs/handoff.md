@@ -95,7 +95,7 @@ The project is an isometric illustrated map of Boston Logan, the harbour and dow
 2. ~~Setup~~ done in an interact session; versions and disk use in `docs/oscar.md`. Then check the printed versions and disk use.
 3. **Claude:** (written 2026-12-01: `pipeline/train/prep_lora.py` builds `data/lora/` (301 pairs, 21 holdout) and `train/lora_gouache{,_smoke}.yaml`; `slurm/train.sbatch` runs either, `smoke` arg for the 30-step test. GPUs: any 48 GB card. Smoke test before the full run.)
    - Write the LoRA config: edit mode, control = cleaned render and target = teacher output; rank 32, lr 1e-4, about 3000 steps, checkpoints every 500; 1024 px; exclude holdout frames.
-   - Write `slurm/train.sbatch` with `--time` about 12 h, `HF_HUB_OFFLINE=1` and the 48 GB constraint.
+   - Write `slurm/train.sbatch` with `--time` about 12 h and the 48 GB constraint (not offline, see learnings).
    - Prepare the rsync of `data/teacher/full` to scratch.
    - Explain each command before the user runs it.
 4. Later steps:
