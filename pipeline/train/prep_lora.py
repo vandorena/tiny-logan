@@ -53,7 +53,7 @@ def build_data():
     return prompts
 
 
-def config(prompts, name, steps, save_every, sample_names):
+def config(prompts, name, steps, save_every, sample_names, lr="0.0001"):
     q = json.dumps  # a JSON string is a valid YAML scalar
     samples = "\n".join(
         f"          - prompt: {q(prompts[s])}\n"
@@ -95,7 +95,7 @@ config:
         gradient_checkpointing: true
         noise_scheduler: "flowmatch"
         optimizer: "adamw8bit"
-        lr: 0.0001
+        lr: {lr}
         dtype: bf16
       model:
         # absolute file: a hub-style name would look in the HF cache, not MODELS_PATH
@@ -132,5 +132,7 @@ if __name__ == "__main__":
     prompts = build_data()
     CFG.mkdir(exist_ok=True)
     (CFG / "lora_gouache.yaml").write_text(config(prompts, "tiny_logan_gouache_v1", 3000, 500, SAMPLES))
+    # v2 (2026-12-02): v1 at 1500 steps was faithful but under-styled (photo-like water, warm cast); double lr
+    (CFG / "lora_gouache_v2.yaml").write_text(config(prompts, "tiny_logan_gouache_v2", 3000, 500, SAMPLES, lr="0.0002"))
     (CFG / "lora_gouache_smoke.yaml").write_text(config(prompts, "smoke", 30, 30, SAMPLES[:1]))
-    print("wrote", CFG / "lora_gouache.yaml", CFG / "lora_gouache_smoke.yaml")
+    print("wrote", *sorted(CFG.glob("lora_gouache*.yaml")))
