@@ -57,3 +57,9 @@ From `sacctmgr show qos`:
 - Resubmitted as 9879928 (`gpu`) and 9889764 (`gpu-debug`). Both pending for hours: on 2026-12-01 at about 16:05 CCV marked almost every GPU node `boot` (drain, then reboot; `sinfo -R`), apparently a rolling driver update during the first-Tuesday maintenance. With no walltime cap on `gpu`, a node only reboots once its longest job ends, so this can take a while. Only gpu3005 and gpu3103 took new jobs. No reservation, and nothing wrong with our jobs.
 - `draining@` = no new jobs, reboot pending. `mixed-` = free GPUs held for higher-priority pending jobs.
 - Useful checks: `squeue -u $USER -o "%.10i %.10P %.2t %.10M %.30R"`, `sinfo -p gpu -t idle,mixed`, `sinfo -R -p gpu`, `scontrol show reservation`.
+
+## Smoke test result (2026-12-02, gpu-debug)
+- Full path works: DiT + adapter + TE (pre-quantized convrot8 kept) + VAE load, 301 pairs in one 1024 bucket.
+- Caching (on disk in `data/lora/target`, reused by later runs): latents 52 s, text embeddings 2 min 40 s; TE then unloaded.
+- **9.68 s/step** at batch 1, 1024 px; loss 0.11 at step 30. Full 3000 steps is about 8 h, inside the 12 h limit. Samples about 20 s each.
+- Samples (`data/oscar/smoke_samples`, runway holdout): step 0 (base turbo) invents a village and a lake on grass; step 30 already keeps grass as grass with aligned runways. Hold-short text is garbled, as in the teacher; designators are painted in post.
