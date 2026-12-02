@@ -1,6 +1,7 @@
 """Side-by-side rows for ai-toolkit samples: render | teacher | step 0 | step N.
 
-  uv run --with pillow python -m pipeline.train.sample_grid <samples_dir> <step>
+  PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with shapely --with opencv-python-headless \
+    python -m pipeline.train.sample_grid <samples_dir> <step>
 
 Sample index i matches SAMPLES in prep_lora.py. Writes <samples_dir>/grid_<step>_<i>.jpg.
 """
