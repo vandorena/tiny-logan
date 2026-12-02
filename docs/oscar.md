@@ -51,3 +51,9 @@ From `sacctmgr show qos`:
 - Snapshots: `Qwen/Qwen-Image-2.1` d26bb61, `ostris/qwen_image_2_turbo_training_adapter` bf44edf.
 - Disk: container 3.6 G, code 81 M, venv 1.6 G, models 17 G, hf 183 M (about 22.5 G of 512 G).
 - Harmless warnings: `huggingface-hub 1.23.0 does not provide the extra 'cli'` (hf is built in), `spin requires click<8.4` (container build tool, unused), unauthenticated HF requests.
+
+## Queue notes
+- First LoRA smoke test (2026-12-01) failed in 39 s on gpu3005 (L40S, **driver 615**): `opencv-python` needs libgthread. Fixed in `setup_env.sh` (headless OpenCV).
+- Resubmitted as 9879928 (`gpu`) and 9889764 (`gpu-debug`). Both pending for hours: on 2026-12-01 at about 16:05 CCV marked almost every GPU node `boot` (drain, then reboot; `sinfo -R`), apparently a rolling driver update during the first-Tuesday maintenance. With no walltime cap on `gpu`, a node only reboots once its longest job ends, so this can take a while. Only gpu3005 and gpu3103 took new jobs. No reservation, and nothing wrong with our jobs.
+- `draining@` = no new jobs, reboot pending. `mixed-` = free GPUs held for higher-priority pending jobs.
+- Useful checks: `squeue -u $USER -o "%.10i %.10P %.2t %.10M %.30R"`, `sinfo -p gpu -t idle,mixed`, `sinfo -R -p gpu`, `scontrol show reservation`.
