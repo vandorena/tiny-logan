@@ -1,5 +1,6 @@
 #!/bin/bash
-# Back up Tiny Logan training results from scratch (purged after 30 days unread) to ~/data (not purged).
+# Back up Tiny Logan training results from scratch (purged after 30 days unread) to ~/data, or to
+# ~/tiny-logan-backup in home when ~/data is not writable (both are not purged).
 # Run on an Oscar LOGIN node:   bash backup.sh
 #
 # Copies:  runs/<run>/*.safetensors (LoRA checkpoints), runs/<run>/samples, runs/<run>/*.yaml (configs as run),
@@ -11,12 +12,18 @@
 set -euo pipefail
 
 SRC="/oscar/scratch/$USER/tiny-logan"
-DST="$HOME/data/tiny-logan/backup"
 OPT=(--exclude "optimizer.pt")
 [[ "${1:-}" == "--with-optimizer" ]] && OPT=()
 
-[[ -d "$HOME/data" ]] || { echo "no ~/data folder on this account"; exit 1; }
-mkdir -p "$DST"
+# ~/data if this account may write there; otherwise home (not purged, nightly snapshots, 100 GB).
+# Exploratory accounts without a PI share a data space they cannot create folders in.
+if mkdir -p "$HOME/data/tiny-logan/backup" 2>/dev/null; then
+  DST="$HOME/data/tiny-logan/backup"
+else
+  DST="$HOME/tiny-logan-backup"
+  mkdir -p "$DST"
+fi
+echo "== backing up to $DST"
 
 echo "== runs (checkpoints, samples, configs, logs) -> $DST/runs"
 rsync -a "${OPT[@]}" \
