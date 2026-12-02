@@ -64,3 +64,4 @@ From `sacctmgr show qos`:
 - **9.68 s/step** at batch 1, 1024 px; loss 0.11 at step 30. Full 3000 steps is about 8 h, inside the 12 h limit. Samples about 20 s each.
 - Samples (`data/oscar/smoke_samples`, runway holdout): step 0 (base turbo) invents a village and a lake on grass; step 30 already keeps grass as grass with aligned runways. Hold-short text is garbled, as in the teacher; designators are painted in post.
 - Full run job 9940059 on gpu2708 (L40S), started 2026-12-02: **6.93 s/step**, about 5 h 45 min for 3000 steps. A40/A6000 ran 9.68 s/step.
+- Step 500 (`data/oscar/v1_samples`, `pipeline/train/sample_grid.py`): faithful on all 4 holdouts (step 0 invented land or water on 3 of 4), but under-stylised: water and facades still close to the render. Check 1000/1500; if still photographic, a second run with a higher lr or more steps.

@@ -18,7 +18,7 @@ import json
 import shutil
 from pathlib import Path
 
-from pipeline.teacher import bakeoff as B
+from pipeline.teacher import bakeoff as B  # noqa: E402
 
 SRC = Path("data/teacher/full")
 OUT = Path("data/lora")
