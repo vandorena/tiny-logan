@@ -53,7 +53,7 @@ def build_data():
     return prompts
 
 
-def config(prompts, name, steps, save_every, sample_names, lr="0.0001"):
+def config(prompts, name, steps, save_every, sample_names, lr="0.0001", content_or_style="balanced"):
     q = json.dumps  # a JSON string is a valid YAML scalar
     samples = "\n".join(
         f"          - prompt: {q(prompts[s])}\n"
@@ -90,6 +90,8 @@ config:
         gradient_accumulation: 1
         cache_text_embeddings: true
         timestep_type: "shift"
+        # balanced = uniform over the schedule; style = cubic bias towards low noise (fine texture, brushwork)
+        content_or_style: "{content_or_style}"
         train_unet: true
         train_text_encoder: false
         gradient_checkpointing: true
@@ -134,5 +136,9 @@ if __name__ == "__main__":
     (CFG / "lora_gouache.yaml").write_text(config(prompts, "tiny_logan_gouache_v1", 3000, 500, SAMPLES))
     # v2 (2026-12-02): v1 at 1500 steps was faithful but under-styled (photo-like water, warm cast); double lr
     (CFG / "lora_gouache_v2.yaml").write_text(config(prompts, "tiny_logan_gouache_v2", 3000, 500, SAMPLES, lr="0.0002"))
+    # v3 (2026-12-02): v1 and v2 stay photo-like in the water and keep little brushwork; v1 settings, but
+    # timesteps biased to low noise, where fine texture is learned
+    (CFG / "lora_gouache_v3.yaml").write_text(
+        config(prompts, "tiny_logan_gouache_v3", 3000, 500, SAMPLES, content_or_style="style"))
     (CFG / "lora_gouache_smoke.yaml").write_text(config(prompts, "smoke", 30, 30, SAMPLES[:1]))
     print("wrote", *sorted(CFG.glob("lora_gouache*.yaml")))

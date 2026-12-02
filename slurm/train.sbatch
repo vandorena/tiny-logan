@@ -2,7 +2,7 @@
 # Tiny Logan LoRA training (Qwen-Image 2.1 Turbo, ai-toolkit) on one 48 GB GPU.
 #   smoke test (30 steps, 1 sample):  sbatch -t 01:00:00 train.sbatch smoke
 #   full run v1 (3000 steps):         sbatch train.sbatch
-#   other variant, e.g. v2:           sbatch train.sbatch v2     (uses train/lora_gouache_v2.yaml)
+#   other variant, e.g. v2 or v3:     sbatch train.sbatch v3     (uses train/lora_gouache_v3.yaml)
 # Reads only what setup_env.sh and the rsync put under /oscar/scratch/$USER/tiny-logan; writes to runs/ there.
 #SBATCH -J tl-lora
 #SBATCH -p gpu

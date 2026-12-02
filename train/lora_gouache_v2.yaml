@@ -28,6 +28,8 @@ config:
         gradient_accumulation: 1
         cache_text_embeddings: true
         timestep_type: "shift"
+        # balanced = uniform over the schedule; style = cubic bias towards low noise (fine texture, brushwork)
+        content_or_style: "balanced"
         train_unet: true
         train_text_encoder: false
         gradient_checkpointing: true
