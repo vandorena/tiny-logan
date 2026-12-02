@@ -63,3 +63,4 @@ From `sacctmgr show qos`:
 - Caching (on disk in `data/lora/target`, reused by later runs): latents 52 s, text embeddings 2 min 40 s; TE then unloaded.
 - **9.68 s/step** at batch 1, 1024 px; loss 0.11 at step 30. Full 3000 steps is about 8 h, inside the 12 h limit. Samples about 20 s each.
 - Samples (`data/oscar/smoke_samples`, runway holdout): step 0 (base turbo) invents a village and a lake on grass; step 30 already keeps grass as grass with aligned runways. Hold-short text is garbled, as in the teacher; designators are painted in post.
+- Full run job 9940059 on gpu2708 (L40S), started 2026-12-02: **6.93 s/step**, about 5 h 45 min for 3000 steps. A40/A6000 ran 9.68 s/step.
