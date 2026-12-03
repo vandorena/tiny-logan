@@ -69,3 +69,12 @@
 - Mean-RGB gap to teacher (512 px, 4 samples): v1 3000 13.4; v2 3000 20.0 (olive/green cast, swings 14–43 between checkpoints); v3 2000 26.4 (lighter, grey-green water).
 - No run paints the water: teacher open water |Laplacian| 2.9, runs 0.8–1.9 (v3 2000 and v2 3000 highest). Buildings pick up flat painted shading in all runs.
 - v2 (lr 2e-4) is not better than v1: less stable colour, no more brushwork.
+
+### More brushwork: v4 and a strength test (2026-12-02)
+- ai-toolkit's `loss_type: wavelet` (one-level Haar, orthonormal) equals the plain loss: no use for texture.
+- `do_fft_loss` adds an MSE on the FFT magnitude of the x0 prediction: texture energy per frequency, not stroke
+  position, so smooth water is penalised. `do_fft_velocity_equiv_weight` scales it (1/t^2) to the velocity loss.
+  Qwen-Image 2 latents are (B, 64, h, w), so rfft2 runs over the image plane. v4 = v3 + both.
+- `content_or_style: style` does apply to qwen_image_2 (no fixed_train_sigmas on its turbo scheduler).
+- Strength test: `pretrained_lora_path` loads a finished LoRA when the run folder has no checkpoint; per-sample
+  `network_multiplier` sets the strength; 1 step at lr 0 keeps the weights as they are.

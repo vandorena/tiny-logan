@@ -3,7 +3,7 @@
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with shapely --with opencv-python-headless \
       python -m pipeline.train.lora_viewer      ->  http://127.0.0.1:8765/lora/
 
-Reads every data/oscar/<run>_samples folder (v1, v2, ...; ai-toolkit names: <time>__<step:09d>_<i>.jpg,
+Reads every data/oscar/<run>_samples folder (v1, v2, ..., and strength_* tests; ai-toolkit names: <time>__<step:09d>_<i>.jpg,
 i = SAMPLES index). Compare a step with the previous step, step 0, the render, the teacher or another run.
 Rerun after copying new checkpoints' samples. Rebuilding the main preview wipes data/preview; rerun this after it.
 """
@@ -14,7 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from pipeline.train.prep_lora import SAMPLES
+from pipeline.train.prep_lora import SAMPLES, STRENGTHS
 
 OUT = Path("data/preview/lora")
 NAME = re.compile(r"__(\d{9})_(\d+)\.jpg$")
@@ -48,7 +48,7 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),
 <header>
   <h1>LoRA samples</h1>
   <label>run <select id="run"></select></label>
-  <label>newer step <input id="step" type="range" min="0" step="1"> <b class="step" id="stepv"></b></label>
+  <label><span id="unit">newer step</span> <input id="step" type="range" min="0" step="1"> <b class="step" id="stepv"></b></label>
   <label>compare with <select id="vs"></select></label>
   <span class="hint">drag on an image: left = older, right = newer · ← → change step</span>
 </header>
@@ -80,7 +80,7 @@ function pick(fi, r, s) {
   const have = steps(r).filter(t => t <= s && D.runs[r].img[fi][t]);
   if (!have.length) return null;
   const t = have[have.length - 1];
-  return {src: D.runs[r].img[fi][t], tag: `${r} step ${t}`};
+  return {src: D.runs[r].img[fi][t], tag: `${r} ${D.runs[r].unit} ${t}`};
 }
 function fillVs() {
   const keep = vs.value, r = runSel.value;
@@ -95,7 +95,7 @@ function setRun() {
 }
 function draw() {
   const r = runSel.value, st = steps(r), i = Math.min(+range.value, st.length - 1), n = st[i];
-  $("stepv").textContent = n;
+  $("stepv").textContent = n; $("unit").textContent = D.runs[r].unit === "step" ? "newer step" : "LoRA strength";
   for (const {fi, f, cmp} of cards) {
     const nw = pick(fi, r, n);
     let old;
@@ -142,17 +142,24 @@ def build(root: Path = Path("data/oscar")):
         if run == "smoke":  # 30-step test, one frame only
             continue
         img, steps = [{} for _ in frames], set()
+        strength = run.startswith("strength")  # strength test: sample k = strength k // 4, frame k % 4
         for p in sorted(d.glob("*.jpg")):  # top level only: ignores grids and nested copies
             m = NAME.search(p.name)
-            if not m or int(m.group(2)) >= len(frames):
+            if not m:
                 continue
             step, i = int(m.group(1)), int(m.group(2))
-            rel = f"img/{run}_{frames[i]['name']}_{step:05d}.jpg"
+            if strength:
+                if step != 0 or i >= len(frames) * len(STRENGTHS):  # the lr-0 step-1 repeat is identical
+                    continue
+                step, i = STRENGTHS[i // len(frames)], i % len(frames)
+            elif i >= len(frames):
+                continue
+            rel = f"img/{run}_{frames[i]['name']}_{step:05}.jpg"
             shutil.copy2(p, OUT / rel)
             img[i][step] = rel
             steps.add(step)
         if steps:
-            runs[run] = {"steps": sorted(steps), "img": img}
+            runs[run] = {"steps": sorted(steps), "img": img, "unit": "strength" if strength else "step"}
             print(f"{run}: steps {sorted(steps)}")
     (OUT / "index.html").write_text(PAGE.replace("__DATA__", json.dumps({"runs": runs, "frames": frames})))
     print(f"-> {OUT / 'index.html'}  (http://127.0.0.1:8765/lora/)")
