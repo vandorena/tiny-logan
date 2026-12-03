@@ -1,10 +1,10 @@
-"""LoRA sample viewer: per held-out frame, a swipe slider between an older and a newer training step.
+"""LoRA sample viewer: per held-out frame, a swipe between two (run, step) pairs, e.g. v1 vs v3 step by step.
 
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with shapely --with opencv-python-headless \
       python -m pipeline.train.lora_viewer      ->  http://127.0.0.1:8765/lora/
 
 Reads every data/oscar/<run>_samples folder (v1, v2, ..., and strength_* tests; ai-toolkit names: <time>__<step:09d>_<i>.jpg,
-i = SAMPLES index). Compare a step with the previous step, step 0, the render, the teacher or another run.
+i = SAMPLES index). Each side picks a run (or the render / teacher) and a step; linked sides move together.
 Rerun after copying new checkpoints' samples. Rebuilding the main preview wipes data/preview; rerun this after it.
 """
 
@@ -30,9 +30,12 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px so
   display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
 h1{font-size:18px;margin:0;color:var(--accent)}
 label{color:var(--muted);display:flex;gap:8px;align-items:center}
-input[type=range]{width:min(340px,60vw);accent-color:var(--accent)}
+input[type=range]{width:min(260px,50vw);accent-color:var(--accent)}
 select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
-b.step{color:var(--text);font-variant-numeric:tabular-nums;min-width:4.5em;display:inline-block}
+b.step{color:var(--text);font-variant-numeric:tabular-nums;min-width:5.5em;display:inline-block;font-weight:500}
+.side{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.side .lab{color:var(--muted)}
+input[type=range]:disabled{opacity:.3}
 main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:16px;padding:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .card h2{font-size:14px;margin:0;padding:10px 12px;display:flex;justify-content:space-between;gap:8px}
@@ -47,18 +50,23 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),
 </style></head><body>
 <header>
   <h1>LoRA samples</h1>
-  <label>run <select id="run"></select></label>
-  <label><span id="unit">newer step</span> <input id="step" type="range" min="0" step="1"> <b class="step" id="stepv"></b></label>
-  <label>compare with <select id="vs"></select></label>
-  <span class="hint">drag on an image: left = older, right = newer · ← → change step</span>
+  <div class="side"><span class="lab">left</span><select id="runL"></select>
+    <input id="stepL" type="range" min="0" step="1"><b class="step" id="valL"></b></div>
+  <div class="side"><span class="lab">right</span><select id="runR"></select>
+    <input id="stepR" type="range" min="0" step="1"><b class="step" id="valR"></b></div>
+  <label><input id="link" type="checkbox" checked> move steps together</label>
+  <span class="hint">drag on an image to swipe · ← → change the right step (both when linked)</span>
 </header>
 <main id="grid"></main>
 <script>
 const D = __DATA__;
 const $ = id => document.getElementById(id);
-const range = $("step"), vs = $("vs"), runSel = $("run");
 const runs = Object.keys(D.runs);
-runSel.innerHTML = runs.map(r => `<option>${r}</option>`).join("");
+const S = {L: {sel: $("runL"), rng: $("stepL"), val: $("valL")}, R: {sel: $("runR"), rng: $("stepR"), val: $("valR")}};
+const fixed = [["render", "render (input)"], ["teacher", "teacher"]];
+const label = r => r in D.runs ? (D.runs[r].unit === "step" ? r : `${r} (strength)`) : fixed.find(f => f[0] === r)[1];
+for (const k of ["L", "R"])
+  S[k].sel.innerHTML = runs.concat(fixed.map(f => f[0])).map(r => `<option value="${r}">${label(r)}</option>`).join("");
 let x = 50;
 const cards = D.frames.map((f, fi) => {
   const c = document.createElement("div"); c.className = "card";
@@ -74,54 +82,71 @@ const cards = D.frames.map((f, fi) => {
   cmp.addEventListener("pointermove", e => { if (e.buttons) move(e); });
   return {fi, f, cmp};
 });
-const steps = r => D.runs[r].steps;
-// a run's image for a step; for another run, the latest step it has at or below that step
-function pick(fi, r, s) {
-  const have = steps(r).filter(t => t <= s && D.runs[r].img[fi][t]);
+const steps = r => r in D.runs ? D.runs[r].steps : [];
+const stepOf = k => steps(S[k].sel.value)[+S[k].rng.value];
+// index of the largest step <= v in run r (or the first)
+const near = (r, v) => { const st = steps(r); let i = 0; st.forEach((t, j) => { if (t <= v) i = j; }); return i; };
+// the image for a side; a run without that step falls back to its latest step below it
+function img(k, fi, f) {
+  const r = S[k].sel.value;
+  if (r === "render") return {src: f.render, tag: "render"};
+  if (r === "teacher") return {src: f.teacher, tag: "teacher"};
+  const st = steps(r), have = st.slice(0, +S[k].rng.value + 1).filter(t => D.runs[r].img[fi][t]);
   if (!have.length) return null;
   const t = have[have.length - 1];
-  return {src: D.runs[r].img[fi][t], tag: `${r} ${D.runs[r].unit} ${t}`};
+  return {src: D.runs[r].img[fi][t], tag: D.runs[r].unit === "step" ? `${r} step ${t}` : `${r} ×${t}`};
 }
-function fillVs() {
-  const keep = vs.value, r = runSel.value;
-  const opts = [["prev", "previous step"], ["first", "step 0 (untrained)"], ["render", "render (input)"], ["teacher", "teacher"]]
-    .concat(runs.filter(o => o !== r).map(o => ["run:" + o, `${o}, same step`]));
-  vs.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
-  if (opts.some(o => o[0] === keep)) vs.value = keep;
+function setRange(k, keepVal) {
+  const r = S[k].sel.value, st = steps(r);
+  S[k].rng.disabled = !st.length; S[k].rng.max = Math.max(0, st.length - 1);
+  S[k].rng.value = keepVal === undefined ? st.length - 1 : near(r, keepVal);
 }
-function setRun() {
-  const st = steps(runSel.value);
-  range.max = st.length - 1; range.value = st.length - 1; fillVs(); draw();
+// linking needs two runs on the same scale (training steps, or two strength tests)
+const unit = k => D.runs[S[k].sel.value]?.unit;
+const linkable = () => unit("L") !== undefined && unit("L") === unit("R");
+function follow(from) {
+  if (!$("link").checked || !linkable()) return;
+  const to = from === "L" ? "R" : "L";
+  S[to].rng.value = near(S[to].sel.value, stepOf(from));
 }
 function draw() {
-  const r = runSel.value, st = steps(r), i = Math.min(+range.value, st.length - 1), n = st[i];
-  $("stepv").textContent = n; $("unit").textContent = D.runs[r].unit === "step" ? "newer step" : "LoRA strength";
-  for (const {fi, f, cmp} of cards) {
-    const nw = pick(fi, r, n);
-    let old;
-    if (vs.value === "render") old = {src: f.render, tag: "render"};
-    else if (vs.value === "teacher") old = {src: f.teacher, tag: "teacher"};
-    else if (vs.value === "first") old = pick(fi, r, st[0]);
-    else if (vs.value.startsWith("run:")) old = pick(fi, vs.value.slice(4), n);
-    else old = pick(fi, r, st[Math.max(0, i - 1)]);
-    cmp.querySelector(".new").src = nw ? nw.src : "";
-    cmp.querySelector(".old").src = old ? old.src : "";
-    cmp.querySelector(".tl").textContent = old ? old.tag : "(none)";
-    cmp.querySelector(".tr").textContent = nw ? nw.tag : "(none)";
+  for (const k of ["L", "R"]) {
+    const r = S[k].sel.value, v = stepOf(k);
+    S[k].val.textContent = v === undefined ? "" : (D.runs[r].unit === "step" ? `step ${v}` : `×${v}`);
   }
-  try { localStorage.setItem("lora-view", JSON.stringify({run: r, vs: vs.value})); } catch (e) {}
+  $("link").disabled = !linkable();
+  for (const {fi, f, cmp} of cards) {
+    const L = img("L", fi, f), R = img("R", fi, f);
+    cmp.querySelector(".old").src = L ? L.src : "";
+    cmp.querySelector(".new").src = R ? R.src : "";
+    cmp.querySelector(".tl").textContent = L ? L.tag : "(none)";
+    cmp.querySelector(".tr").textContent = R ? R.tag : "(none)";
+  }
+  try { localStorage.setItem("lora-view2", JSON.stringify({L: S.L.sel.value, R: S.R.sel.value,
+    sL: stepOf("L"), sR: stepOf("R"), link: $("link").checked})); } catch (e) {}
 }
-try { const v = JSON.parse(localStorage.getItem("lora-view") || "{}");
-  if (v.run && runs.includes(v.run)) runSel.value = v.run; fillVs(); if (v.vs) vs.value = v.vs; } catch (e) {}
-runSel.onchange = setRun; range.oninput = draw; vs.onchange = draw;
+for (const k of ["L", "R"]) {
+  S[k].sel.onchange = () => { const o = k === "L" ? "R" : "L";
+    setRange(k, linkable() && $("link").checked ? stepOf(o) : undefined); draw(); };
+  S[k].rng.oninput = () => { follow(k); draw(); };
+}
+$("link").onchange = () => { follow("R"); draw(); };
 addEventListener("keydown", e => {
-  if (e.target.tagName === "SELECT") return;
-  if (e.key === "ArrowRight") range.value = Math.min(+range.max, +range.value + 1);
-  else if (e.key === "ArrowLeft") range.value = Math.max(0, +range.value - 1);
-  else return;
-  draw();
+  if (e.target.tagName === "SELECT" || S.R.rng.disabled) return;
+  const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (!d) return;
+  S.R.rng.value = Math.max(0, Math.min(+S.R.rng.max, +S.R.rng.value + d)); follow("R"); draw();
 });
-setRun();
+// default: v1 vs the newest training run, both at their last step
+const train = runs.filter(r => D.runs[r].unit === "step");
+let st = {L: train[0] || runs[0], R: train[train.length - 1] || runs[0], link: true};
+try { Object.assign(st, JSON.parse(localStorage.getItem("lora-view2") || "{}")); } catch (e) {}
+for (const k of ["L", "R"]) {
+  if (![...S[k].sel.options].some(o => o.value === st[k])) st[k] = k === "L" ? (train[0] || runs[0]) : (train[train.length - 1] || runs[0]);
+  S[k].sel.value = st[k]; setRange(k, st["s" + k]);
+}
+$("link").checked = st.link !== false;
+draw();
 </script></body></html>
 """
 
