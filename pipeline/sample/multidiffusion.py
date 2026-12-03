@@ -14,6 +14,14 @@ the strength test. Its first sample call is replaced by this sampler, which exit
     weights (1 in the window centre, ~0 at its edge), then one Euler step moves the whole canvas.
   - The latent is saved after every step; a rerun resumes from the last saved step.
 Writes <TL_REGION>/out/{latent_<step>.pt, out.png, solo.png, log.json}.
+
+Full map (TL_BLOCKS=<dir with blocks.json>, from pipeline/sample/prep_blocks.py; slurm/sample_full.sbatch):
+  Several jobs (one per GPU) share a queue in <dir>/state. Each job takes a block whose lower-phase neighbours are
+  done, samples it over its core + margins (the finished neighbours' latents pinned in the margins, re-noised to
+  each step with the same canvas noise, feathered over `ramp` px), saves the core latent and marks it done. When
+  every block is done, the jobs decode the canvas in 4096 px tiles (each with a 256 px latent pad, cropped).
+  A claim whose heartbeat is older than 30 min is taken over, so a killed job's block resumes from its last step.
+  Writes <dir>/blocks/<id>/{latent_<step>.pt, core.pt, log.json} and <dir>/tiles/t_<ty>_<tx>.png.
 """
 
 import json
@@ -72,6 +80,48 @@ def velocity(sd, x, sigma, inputs):
                            condition_latents=cl, condition_shapes=cs).float()
 
 
+def to_dev(inputs, dev):
+    (emb, mask, slots), cl, cs = inputs
+    return (emb.to(dev), mask.to(dev), slots.to(dev)), (None if cl is None else cl.to(dev)), cs
+
+
+def to_cpu(inputs):
+    (emb, mask, slots), cl, cs = inputs
+    return (emb.cpu(), mask.cpu(), slots.cpu()), (None if cl is None else cl.cpu()), cs
+
+
+def denoise(sd, grids, x, start, sig, weight, ckpt, pin=None, beat=None, tag=""):
+    """The MultiDiffusion loop. grids: per grid a list of (x, y, inputs) in region px. pin = (m, x0, noise): cells
+    with m > 0 are pulled to the finished latent x0, re-noised to the current sigma. Saves x after every step."""
+    dev, n = x.device, weight.shape[-1]
+    H, W = x.shape[-2:]
+    timing = []
+    for i in range(start, len(sig) - 1):
+        t1 = time.time()
+        if pin is not None:
+            m, x0, noise = pin
+            x = m * ((1 - sig[i]) * x0 + sig[i] * noise) + (1 - m) * x
+        grid = grids[i % 2]
+        acc, wsum = torch.zeros_like(x), torch.zeros((1, 1, H, W), device=dev)
+        for wx, wy, inp in grid:
+            ly, lx = wy // VAE, wx // VAE
+            v = velocity(sd, x[:, :, ly:ly + n, lx:lx + n], sig[i], to_dev(inp, dev))
+            acc[:, :, ly:ly + n, lx:lx + n] += v * weight
+            wsum[:, :, ly:ly + n, lx:lx + n] += weight
+        x = x + (sig[i + 1] - sig[i]) * (acc / wsum)
+        torch.save(x.cpu(), f"{ckpt}/latent_{i + 1}.pt")
+        timing.append(round(time.time() - t1, 1))
+        log(f"{tag}step {i + 1}/{len(sig) - 1}  grid {'AB'[i % 2]}  {len(grid)} windows  {timing[-1]}s")
+        if beat:
+            beat()
+    return x, timing
+
+
+def resume(ckpt):
+    done = sorted(int(f[7:-3]) for f in os.listdir(ckpt) if f.startswith("latent_") and f.endswith(".pt"))
+    return (torch.load(f"{ckpt}/latent_{done[-1]}.pt"), done[-1]) if done else (None, 0)
+
+
 def multidiffusion(sd, region):
     meta = json.loads(open(f"{region}/windows.json").read())
     render = Image.open(f"{region}/render.png").convert("RGB")
@@ -84,32 +134,20 @@ def multidiffusion(sd, region):
     log("sigmas", [round(s, 4) for s in sig])
 
     t0 = time.time()
-    inputs = {w["id"]: window_inputs(sd, render, w, size) for g in meta["grids"] for w in g}
+    inputs = {w["id"]: to_cpu(window_inputs(sd, render, w, size)) for g in meta["grids"] for w in g}
     log(f"encoded {len(inputs)} windows in {time.time() - t0:.0f}s")
     weight = (tent(n)[:, None] * tent(n)[None, :]).to(dev)
 
     steps = len(sig) - 1
-    done = sorted(int(f[7:-3]) for f in os.listdir(out) if f.startswith("latent_") and f.endswith(".pt"))
-    if done:
-        x, start = torch.load(f"{out}/latent_{done[-1]}.pt").to(dev), done[-1]
+    x, start = resume(out)
+    if x is not None:
+        x = x.to(dev)
         log(f"resuming after step {start}")
     else:
         g = torch.Generator("cpu").manual_seed(meta["seed"])
         x, start = torch.randn((1, sd.transformer.config.in_channels, H, W), generator=g).to(dev), 0
-    timing = []
-    for i in range(start, steps):
-        t1 = time.time()
-        grid = meta["grids"][i % 2]
-        acc, wsum = torch.zeros_like(x), torch.zeros((1, 1, H, W), device=dev)
-        for w in grid:
-            ly, lx = w["y"] // VAE, w["x"] // VAE
-            v = velocity(sd, x[:, :, ly:ly + n, lx:lx + n], sig[i], inputs[w["id"]])
-            acc[:, :, ly:ly + n, lx:lx + n] += v * weight
-            wsum[:, :, ly:ly + n, lx:lx + n] += weight
-        x = x + (sig[i + 1] - sig[i]) * (acc / wsum)
-        torch.save(x.cpu(), f"{out}/latent_{i + 1}.pt")
-        timing.append(round(time.time() - t1, 1))
-        log(f"step {i + 1}/{steps}  grid {'AB'[i % 2]}  {len(grid)} windows  {timing[-1]}s")
+    grids = [[(w["x"], w["y"], inputs[w["id"]]) for w in g] for g in meta["grids"]]
+    x, timing = denoise(sd, grids, x, start, sig, weight, out)
 
     t1 = time.time()
     sd.decode_to_images(x.to(sd.torch_dtype))[0].save(f"{out}/out.png")
@@ -126,12 +164,199 @@ def multidiffusion(sd, region):
             ly, lx = w["y"] // VAE, w["x"] // VAE
             xs = noise[:, :, ly:ly + n, lx:lx + n].clone()
             for i in range(steps):
-                xs = xs + (sig[i + 1] - sig[i]) * velocity(sd, xs, sig[i], inputs[w["id"]])
+                xs = xs + (sig[i + 1] - sig[i]) * velocity(sd, xs, sig[i], to_dev(inputs[w["id"]], dev))
             solo.paste(sd.decode_to_images(xs.to(sd.torch_dtype))[0], (w["x"], w["y"]))
         solo.save(f"{out}/solo.png")
         info["solo_seconds"] = round(time.time() - t1)
         log(f"solo baseline in {info['solo_seconds']}s -> {out}/solo.png")
     open(f"{out}/log.json", "w").write(json.dumps(info, indent=1))
+
+
+# ---------------------------------------------------------------- full map: blocks, queue, tiles
+STALE_S, TILE, PAD = 30 * 60, 4096, 16  # claim timeout; decode tile px; decode pad in latent cells
+
+
+def region_noise(seed, cx, cy, h, w, c):
+    """Canvas noise for cells [cy, cy + h) x [cx, cx + w): built from 64-cell tiles with their own seeds, so any
+    region of the canvas gets the same noise in the same place."""
+    out = torch.empty((1, c, h, w))
+    for ty in range(cy // 64, (cy + h - 1) // 64 + 1):
+        for tx in range(cx // 64, (cx + w - 1) // 64 + 1):
+            g = torch.Generator("cpu").manual_seed(seed * 1_000_003 + ty * 1_009 + tx)
+            t = torch.randn((1, c, 64, 64), generator=g)
+            y1, x1 = max(ty * 64, cy), max(tx * 64, cx)
+            y2, x2 = min(ty * 64 + 64, cy + h), min(tx * 64 + 64, cx + w)
+            out[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = t[:, :, y1 - ty * 64:y2 - ty * 64, x1 - tx * 64:x2 - tx * 64]
+    return out
+
+
+def render_region(root, meta, x, y, w, h):
+    """Cleaned render for canvas-relative px (x, y, w, h), from the 2048 px shots in <root>/data/render/color."""
+    S, cx0, cy0 = meta["shot"], meta["canvas"]["x0"], meta["canvas"]["y0"]
+    X, Y = cx0 + x, cy0 + y
+    out = Image.new("RGB", (w, h))
+    for sy in range((Y // S) * S, Y + h, S):
+        for sx in range((X // S) * S, X + w, S):
+            p = f"{root}/data/render/color/{sx // S:+04d}_{sy // S:+04d}.png"
+            if os.path.exists(p):
+                out.paste(Image.open(p).convert("RGB"), (sx - X, sy - Y))
+    return out
+
+
+def assemble(base, meta, cx, cy, w, h, c):
+    """Finished core latents over cells (cx, cy, w, h); returns (latent, mask of filled cells)."""
+    x0, m = torch.zeros((1, c, h, w)), torch.zeros((1, 1, h, w))
+    for b in meta["blocks"]:
+        bx, by, bw, bh = (v // VAE for v in b["core"])
+        x1, y1, x2, y2 = max(bx, cx), max(by, cy), min(bx + bw, cx + w), min(by + bh, cy + h)
+        if x1 >= x2 or y1 >= y2 or not os.path.exists(f"{base}/state/done/{b['id']}"):
+            continue
+        core = torch.load(f"{base}/blocks/{b['id']}/core.pt")
+        x0[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = core[:, :, y1 - by:y2 - by, x1 - bx:x2 - bx]
+        m[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = 1
+    return x0, m
+
+
+def feather(m, cells):
+    """Pinned weight: 0 at the free cells, rising to 1 over `cells` cells into the pinned area (Chebyshev)."""
+    free, r = 1 - m, torch.zeros_like(m)
+    for _ in range(cells):
+        r += 1 - free
+        free = torch.nn.functional.max_pool2d(free, 3, 1, 1)
+    return m * r / cells
+
+
+class Queue:
+    """Claims are directories (mkdir is atomic on the shared filesystem); done markers are files."""
+
+    def __init__(self, base):
+        self.base, self.me = base, os.environ.get("SLURM_JOB_ID", str(os.getpid()))
+        for d in ("claims", "done"):
+            os.makedirs(f"{base}/state/{d}", exist_ok=True)
+
+    def done(self, key):
+        return os.path.exists(f"{self.base}/state/done/{key}")
+
+    def claim(self, key):
+        d = f"{self.base}/state/claims/{key}"
+        try:
+            os.mkdir(d)
+        except FileExistsError:
+            hb = f"{d}/heartbeat"
+            age = time.time() - os.path.getmtime(hb if os.path.exists(hb) else d)
+            if age < STALE_S:
+                return False
+            try:  # stale: take it over (rename is atomic, so only one job wins)
+                os.rename(d, f"{d}.stale.{int(time.time())}.{self.me}")
+                os.mkdir(d)
+            except OSError:
+                return False
+            log(f"took over stale claim {key} ({age / 60:.0f} min old)")
+        open(f"{d}/owner", "w").write(self.me)
+        self.beat(key)
+        return True
+
+    def beat(self, key):
+        open(f"{self.base}/state/claims/{key}/heartbeat", "w").write(str(time.time()))
+
+    def finish(self, key):
+        tmp = f"{self.base}/state/done/.{key}.{self.me}"
+        open(tmp, "w").write(self.me)
+        os.replace(tmp, f"{self.base}/state/done/{key}")
+
+
+def run_block(sd, root, base, meta, b, sig, weight, q):
+    c = sd.transformer.config.in_channels
+    dev = sd.device_torch
+    ckpt = f"{base}/blocks/{b['id']}"
+    os.makedirs(ckpt, exist_ok=True)
+    rx, ry, rw, rh = b["region"]
+    cx, cy, cw, ch = b["core"]
+    H, W = rh // VAE, rw // VAE
+    t0 = time.time()
+    render = render_region(root, meta, rx, ry, rw, rh)
+    size = meta["win"]
+    grids = [[(w["x"], w["y"], to_cpu(window_inputs(sd, render, dict(x=w["x"], y=w["y"], caption=meta["captions"][w["c"]]),
+                                                    size))) for w in g] for g in b["grids"]]
+    enc = round(time.time() - t0)
+    log(f"{b['id']}: encoded {sum(map(len, grids))} windows in {enc}s")
+    noise = region_noise(meta["seed"], rx // VAE, ry // VAE, H, W, c)
+    x0, m = assemble(base, meta, rx // VAE, ry // VAE, W, H, c)
+    pinned = float(m.mean())
+    pin = (feather(m, meta["ramp"] // VAE).to(dev), x0.to(dev), noise.to(dev)) if pinned > 0 else None
+    x, start = resume(ckpt)
+    if x is None:
+        x = noise.clone()
+    else:
+        log(f"{b['id']}: resuming after step {start}")
+    x, timing = denoise(sd, grids, x.to(dev), start, sig, weight, ckpt, pin, beat=lambda: q.beat(b["id"]),
+                        tag=f"{b['id']} ")
+    oy, ox = (cy - ry) // VAE, (cx - rx) // VAE
+    core = x[:, :, oy:oy + ch // VAE, ox:ox + cw // VAE].cpu().contiguous()
+    torch.save(core, f"{ckpt}/core.tmp")
+    os.replace(f"{ckpt}/core.tmp", f"{ckpt}/core.pt")
+    json.dump(dict(block=b["id"], phase=b["phase"], encode_s=enc, step_s=timing, pinned_share=round(pinned, 3),
+                   windows=[len(g) for g in grids], job=q.me, gpu=torch.cuda.get_device_name()),
+              open(f"{ckpt}/log.json", "w"), indent=1)
+    q.finish(b["id"])
+    for f in os.listdir(ckpt):  # step latents are only for resuming
+        if f.startswith("latent_"):
+            os.remove(f"{ckpt}/{f}")
+    log(f"{b['id']}: done in {(time.time() - t0) / 60:.1f} min")
+
+
+def decode_tile(sd, base, meta, ty, tx):
+    c = sd.transformer.config.in_channels
+    Wc, Hc, T = meta["canvas"]["w"] // VAE, meta["canvas"]["h"] // VAE, TILE // VAE
+    x1, y1 = max(tx * T - PAD, 0), max(ty * T - PAD, 0)
+    x2, y2 = min(tx * T + T + PAD, Wc), min(ty * T + T + PAD, Hc)
+    lat, m = assemble(base, meta, x1, y1, x2 - x1, y2 - y1, c)
+    assert float(m.min()) == 1.0, "decode before every block is done"
+    img = sd.decode_to_images(lat.to(sd.device_torch, sd.torch_dtype))[0]
+    l, t = (tx * T - x1) * VAE, (ty * T - y1) * VAE
+    img = img.crop((l, t, l + min(TILE, (Wc - tx * T) * VAE), t + min(TILE, (Hc - ty * T) * VAE)))
+    os.makedirs(f"{base}/tiles", exist_ok=True)
+    img.save(f"{base}/tiles/.t_{ty:02d}_{tx:02d}.png")
+    os.replace(f"{base}/tiles/.t_{ty:02d}_{tx:02d}.png", f"{base}/tiles/t_{ty:02d}_{tx:02d}.png")
+
+
+def run_worker(sd, base):
+    root = os.environ["TL_ROOT"]
+    meta = json.loads(open(f"{base}/blocks.json").read())
+    q, sig = Queue(base), sigmas(sd)
+    n = meta["win"] // VAE
+    weight = (tent(n)[:, None] * tent(n)[None, :]).to(sd.device_torch)
+    blocks = {b["id"]: b for b in meta["blocks"]}
+    T = TILE // VAE
+    tiles = [(ty, tx) for ty in range(-(-meta["canvas"]["h"] // VAE // T)) for tx in range(-(-meta["canvas"]["w"] // VAE // T))]
+    log(f"worker {q.me}: {len(blocks)} blocks, {len(tiles)} decode tiles, sigmas {[round(v, 4) for v in sig]}")
+    waited = 0
+    while True:
+        todo = [b for b in blocks.values() if not q.done(b["id"])]
+        if todo:
+            ready = sorted((b for b in todo if all(q.done(a) for a in b["after"])), key=lambda b: (b["phase"], b["id"]))
+            b = next((b for b in ready if q.claim(b["id"])), None)
+            if b:
+                log(f"{b['id']} (phase {b['phase']}): {len(blocks) - len(todo)}/{len(blocks)} blocks done")
+                run_block(sd, root, base, meta, b, sig, weight, q)
+                waited = 0
+                continue
+        else:
+            left = [t for t in tiles if not q.done(f"tile_{t[0]:02d}_{t[1]:02d}")]
+            if not left:
+                break
+            t = next((t for t in left if q.claim(f"tile_{t[0]:02d}_{t[1]:02d}")), None)
+            if t:
+                t1 = time.time()
+                decode_tile(sd, base, meta, *t)
+                q.finish(f"tile_{t[0]:02d}_{t[1]:02d}")
+                log(f"tile {t}: {time.time() - t1:.0f}s, {len(tiles) - len(left) + 1}/{len(tiles)} tiles")
+                continue
+        if waited % 600 == 0:
+            log("waiting for another job's blocks or tiles")
+        time.sleep(60)
+        waited += 60
+    log("all blocks and tiles done")
 
 
 def md_sample(self, step=None, is_first=False):
@@ -146,7 +371,10 @@ def md_sample(self, step=None, is_first=False):
     log(f"LoRA {os.environ.get('TL_LORA')} at x{net.multiplier}")
     with net, torch.no_grad():
         assert net.is_active
-        multidiffusion(sd, os.environ["TL_REGION"])
+        if os.environ.get("TL_BLOCKS"):
+            run_worker(sd, os.environ["TL_BLOCKS"])
+        else:
+            multidiffusion(sd, os.environ["TL_REGION"])
     log("done")
     os._exit(0)  # stop before the trainer's training step and save
 

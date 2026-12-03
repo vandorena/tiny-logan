@@ -121,3 +121,13 @@
   match in post (plan step 7) should handle it; watch it on the full canvas.
 - Full map: 2745 + 2852 windows per grid pair, ~22.4k evals = ~10.5 GPU h at 1.69 s; canvas latent 1.6 GB fp32.
   Per-window prompts (~10 MB each with the reference slots) cannot all be cached: needs blocks (plan step 6).
+
+### Full-map run design (2026-12-03)
+- `prep_blocks.py`: 6 x 5 blocks (~7850 x 6960 px cores), phase (bx % 2) + 2 (by % 2), margin 768 px towards
+  lower-phase neighbours only, feather 128 px. 7019 windows, 118 distinct captions, ~28k evals (~13 GPU h).
+  Water sentences for 7019 windows took 7.5 min on 8 processes (arrays passed to `water_sentence`, no crop files).
+- Canvas noise comes from 64-cell tiles with their own seeds, so a block, its pinned margin and any later block
+  see the same noise in the same place.
+- Queue on scratch: claim = mkdir, done = atomic rename, heartbeat per step, takeover after 30 min.
+  Tested on CPU with a stub model and 2 workers, one killed mid-block: takeover resumed at step 3, phases in order,
+  assembled latent = whole-canvas Euler (4e-7), 9 decode tiles stitched with 0 px difference.

@@ -62,14 +62,17 @@ def key():
     raise SystemExit("GEMINI_API_KEY missing from .env")
 
 
-def water_mask(meta):
-    """Water in this frame from its own (cleaned, sea-clamped) height: flat surface within ~2 m of MSL."""
+def water_mask(meta, color=None, height=None):
+    """Water in this frame from its own (cleaned, sea-clamped) height: flat surface within ~2 m of MSL.
+    color (RGB) / height (RGBA) arrays can be passed instead of reading the frame files."""
     from scipy import ndimage as ndi
 
     from pipeline.clean_render import dec_height
     from pipeline.geo import Camera
 
-    h = dec_height(np.asarray(Image.open(FR / "height" / f"{meta['name']}.png").convert("RGBA")))
+    if height is None:
+        height = np.asarray(Image.open(FR / "height" / f"{meta['name']}.png").convert("RGBA"))
+    h = dec_height(height)
     yy, xx = np.mgrid[0:meta["h"], 0:meta["w"]]
     enu = Camera().px_to_enu(meta["x"] + xx, meta["y"] + yy, np.nan_to_num(h, nan=-28.4))
     he = h + (enu[..., 0] ** 2 + enu[..., 1] ** 2) / (2 * 6371000)
@@ -78,7 +81,9 @@ def water_mask(meta):
     w = (he > -29.2) & (he < -26.4) & (sd < 0.12)
     # ...and it must look like water: blue/teal, or dark and dull (marsh grass and dirt lots are flat too)
     import cv2 as _cv2
-    hsv = _cv2.cvtColor(np.asarray(Image.open(FR / "color" / f"{meta['name']}.png").convert("RGB")), _cv2.COLOR_RGB2HSV)
+    if color is None:
+        color = np.asarray(Image.open(FR / "color" / f"{meta['name']}.png").convert("RGB"))
+    hsv = _cv2.cvtColor(np.ascontiguousarray(color), _cv2.COLOR_RGB2HSV)
     hsv = _cv2.blur(hsv, (9, 9))
     hue, sat, val = hsv[..., 0].astype(int), hsv[..., 1].astype(int), hsv[..., 2].astype(int)
     looks = ((hue >= 85) & (hue <= 135) & (sat > 25)) | ((val < 85) & (sat < 90) & ~((hue >= 25) & (hue < 85) & (sat > 40)))
@@ -91,8 +96,8 @@ def water_mask(meta):
     return w
 
 
-def water_sentence(meta):
-    m = water_mask(meta).astype(float)
+def water_sentence(meta, color=None, height=None):
+    m = water_mask(meta, color, height).astype(float)
     frac = m.mean()
     if frac < 0.03:
         return "There is no open water in this image."
