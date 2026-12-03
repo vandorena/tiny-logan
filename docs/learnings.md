@@ -92,3 +92,9 @@
 - Strength is a mild lever, not the fix: the brushwork has to come from training (v4).
 - Strength test on v3 step 2000: wakes stay wakes at every strength (no land spits). Edge keep rises with strength on the
   runway (0.74 -> 0.84 at x2.0); texture flat or slightly down; open water olive-grey (colour gap ~66) at every strength.
+
+### v4 step 500 (2026-12-03)
+- Land frames: best so far. Runway texture 9.2 (teacher 9.6, v1 5.0), edge keep 0.82 (v1 0.51, v3 0.76); FiDi and Seaport on par with v3.
+- Open water: already invents land at 500: both wakes become tree-lined spits; water pale blue (colour gap 51 vs v1 9).
+  The FFT loss wants texture energy and finds it by adding structure where the render has none; the style bias leaves
+  few high-noise steps to hold "water stays water". Same failure as v3 at 3000, six times sooner.
