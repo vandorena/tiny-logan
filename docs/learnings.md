@@ -109,3 +109,4 @@
   32 px grid (`get_bucket_divisibility`). Turbo schedule = `TURBO_SAMPLE_SIGMAS` + 0, Euler x += (s1 - s0) v.
 - Loop checked on CPU with a stub model (pointwise velocity): blended windows equal a whole-canvas Euler pass
   (max diff 5e-7), resume is exact, both grids cover every cell.
+- The trainer unloads the text encoder (to meta) when `cache_text_embeddings` is on; samples use pre-encoded prompts. The sampler encodes per window, so `lora_sample.yaml` sets it false (first pilot failed: "Tensor on device meta").

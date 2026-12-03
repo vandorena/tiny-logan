@@ -27,7 +27,7 @@ config:
         batch_size: 1
         steps: 1
         gradient_accumulation: 1
-        cache_text_embeddings: true
+        cache_text_embeddings: false
         timestep_type: "shift"
         # balanced = uniform over the schedule; style = cubic bias towards low noise (fine texture, brushwork)
         content_or_style: "balanced"

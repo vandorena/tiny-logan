@@ -55,9 +55,11 @@ def build_data():
 
 
 def config(prompts, name, steps, save_every, sample_names, lr="0.0001", content_or_style="balanced",
-           fft=False, pretrained=None, mults=(1.0,)):
+           fft=False, pretrained=None, mults=(1.0,), cache_te=True):
     """fft: extra loss on the FFT magnitude of the clean-image prediction (texture energy per frequency,
     independent of where each stroke falls), weighted to the velocity loss scale.
+    cache_te: cache caption embeddings and unload the text encoder (training); off for the sampler, which
+    encodes a new prompt (caption + render crop) per window.
     pretrained: start from this LoRA. mults: LoRA strengths to sample; sample index = mult index * len(sample_names) + frame."""
     q = json.dumps  # a JSON string is a valid YAML scalar
     samples = "\n".join(
@@ -96,7 +98,7 @@ config:
         batch_size: 1
         steps: {steps}
         gradient_accumulation: 1
-        cache_text_embeddings: true
+        cache_text_embeddings: {"true" if cache_te else "false"}
         timestep_type: "shift"
         # balanced = uniform over the schedule; style = cubic bias towards low noise (fine texture, brushwork)
         content_or_style: "{content_or_style}"{extra_train}
@@ -160,6 +162,6 @@ if __name__ == "__main__":
     # MultiDiffusion sampler (pipeline/sample/multidiffusion.py): same loading as the strength test; its
     # first sample call is replaced by the sampler, which exits before training
     (CFG / "lora_sample.yaml").write_text(
-        config(prompts, "${TL_NAME}", 1, 1000, SAMPLES[:1], lr="0.0", pretrained="${TL_LORA}"))
+        config(prompts, "${TL_NAME}", 1, 1000, SAMPLES[:1], lr="0.0", pretrained="${TL_LORA}", cache_te=False))
     (CFG / "lora_gouache_smoke.yaml").write_text(config(prompts, "smoke", 30, 30, SAMPLES[:1]))
     print("wrote", *sorted(CFG.glob("lora_gouache*.yaml")))
