@@ -63,3 +63,9 @@
 - `opencv-python` (GUI build) fails in the slim container (`libgthread-2.0.so.0` missing); `setup_env.sh` swaps in `opencv-python-headless` of the same version and test-imports the ai-toolkit job chain.
 - ai-toolkit `extensions_built_in.diffusion_models` cannot be imported on a CPU node (OmniGen2 calls `torch.cuda.current_device()` at import). Test it only on GPU nodes.
 - Training cannot run with `HF_HUB_OFFLINE=1`: `Qwen/Qwen-Image-2.1/processor` has no `config.json`, which the tokenizer loader looks up; offline that is a hard error. `train.sbatch` runs online (cache first). Smoke test 9889764 got past DiT + adapter loading before this.
+
+### v2 final, v3 at 2000 (2026-12-02)
+- Geometry holds in all runs: shift < 0.2 px, Seaport edge keep 0.69–0.77 (teacher 0.63).
+- Mean-RGB gap to teacher (512 px, 4 samples): v1 3000 13.4; v2 3000 20.0 (olive/green cast, swings 14–43 between checkpoints); v3 2000 26.4 (lighter, grey-green water).
+- No run paints the water: teacher open water |Laplacian| 2.9, runs 0.8–1.9 (v3 2000 and v2 3000 highest). Buildings pick up flat painted shading in all runs.
+- v2 (lr 2e-4) is not better than v1: less stable colour, no more brushwork.
