@@ -78,3 +78,9 @@
 - `content_or_style: style` does apply to qwen_image_2 (no fixed_train_sigmas on its turbo scheduler).
 - Strength test: `pretrained_lora_path` loads a finished LoRA when the run folder has no checkpoint; per-sample
   `network_multiplier` sets the strength; 1 step at lr 0 keeps the weights as they are.
+
+### v3 final (2026-12-03)
+- Buildings: no building lost at 3000. The weakest 128 px tiles (edge keep < 0.35) are softened facades/roofs, present in v1 and v3 alike.
+- Open water (f-06144_-05120) drifts with steps: wake streaks turn into tan land spits from ~2000, solid by 3000, and the water goes pale green (colour gap 75.9 vs v1 5.7). The style bias trains few high-noise steps, where "water stays water" is decided.
+- v3 has the most texture of the runs (runway 8.1 vs v1 6.3, teacher 9.6; open water 2.0 vs v1 0.5, teacher 4.1).
+- Use v3 1500-2000, not 3000; v4 (also style-biased) needs the same open-water check.
