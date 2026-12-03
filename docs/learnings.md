@@ -110,3 +110,14 @@
 - Loop checked on CPU with a stub model (pointwise velocity): blended windows equal a whole-canvas Euler pass
   (max diff 5e-7), resume is exact, both grids cover every cell.
 - The trainer unloads the text encoder (to meta) when `cache_text_embeddings` is on; samples use pre-encoded prompts. The sampler encodes per window, so `lora_sample.yaml` sets it false (first pilot failed: "Tensor on device meta").
+
+### Pilot: harbour 2560 px (2026-12-03)
+- L40S: 1.69 s per window eval (grid A 9 windows 15.2 s, grid B 16 windows 27.1 s), solo baseline 127 s.
+- Seam score (mean abs step across the grid-A window lines / the same on the 32 lines nearby; render ~1):
+  render 1.03 / 0.62 (vertical / horizontal), MultiDiffusion 0.89 / 1.03 (grid-B lines 1.18 / 1.01),
+  solo windows 2.44 / 10.6. Blending removes the seams; solo windows differ visibly in water tone.
+- Open water: wakes stay wakes, no invented land (v3 2000 x1.5). Water teal with painted ripples near piers.
+- Tone drifts slowly across the region: water lighter and greener towards the open-water corner. Global tone
+  match in post (plan step 7) should handle it; watch it on the full canvas.
+- Full map: 2745 + 2852 windows per grid pair, ~22.4k evals = ~10.5 GPU h at 1.69 s; canvas latent 1.6 GB fp32.
+  Per-window prompts (~10 MB each with the reference slots) cannot all be cached: needs blocks (plan step 6).
