@@ -84,3 +84,9 @@
 - Open water (f-06144_-05120) drifts with steps: wake streaks turn into tan land spits from ~2000, solid by 3000, and the water goes pale green (colour gap 75.9 vs v1 5.7). The style bias trains few high-noise steps, where "water stays water" is decided.
 - v3 has the most texture of the runs (runway 8.1 vs v1 6.3, teacher 9.6; open water 2.0 vs v1 0.5, teacher 4.1).
 - Use v3 1500-2000, not 3000; v4 (also style-biased) needs the same open-water check.
+
+### Strength test on v3 final (2026-12-03)
+- LoRA loaded correctly: x1.0 matches v3's own step-3000 sample (mean abs diff 1-2 of 255).
+- Geometry holds up to x2.0 (edge keep 0.71-0.79, same as x1.0). Texture metric barely moves (Seaport 12.6 -> 13.3, teacher 16.9).
+- Visually, x1.5-2.0 paints more ripple strokes on water, and the open-water land spits turn back into wakes (x2.0 tips one wake with a small boat). Water stays pale green at every strength.
+- Strength is a mild lever, not the fix: the brushwork has to come from training (v4).
