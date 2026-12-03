@@ -131,3 +131,4 @@
 - Queue on scratch: claim = mkdir, done = atomic rename, heartbeat per step, takeover after 30 min.
   Tested on CPU with a stub model and 2 workers, one killed mid-block: takeover resumed at step 3, phases in order,
   assembled latent = whole-canvas Euler (4e-7), 9 decode tiles stitched with 0 px difference.
+- Full run started 2026-12-03 as array 10023110 (tasks 10023113 / 10023110 own ids), both on gpu3104 (L40S): encode 0.31-0.37 s per window, 1.68 s per eval; ~22 min per phase-0 block. `latent_preview.py` maps latents to RGB with a linear fit on the pilot (4.2/255 error at 1/16 scale).
