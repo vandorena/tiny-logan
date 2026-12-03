@@ -157,5 +157,9 @@ if __name__ == "__main__":
     # strength test: load a finished LoRA (TL_LORA), one step at lr 0, sample at 1.0 / 1.5 / 2.0
     (CFG / "lora_gouache_strength.yaml").write_text(
         config(prompts, "${TL_NAME}", 1, 1000, SAMPLES, lr="0.0", pretrained="${TL_LORA}", mults=STRENGTHS))
+    # MultiDiffusion sampler (pipeline/sample/multidiffusion.py): same loading as the strength test; its
+    # first sample call is replaced by the sampler, which exits before training
+    (CFG / "lora_sample.yaml").write_text(
+        config(prompts, "${TL_NAME}", 1, 1000, SAMPLES[:1], lr="0.0", pretrained="${TL_LORA}"))
     (CFG / "lora_gouache_smoke.yaml").write_text(config(prompts, "smoke", 30, 30, SAMPLES[:1]))
     print("wrote", *sorted(CFG.glob("lora_gouache*.yaml")))

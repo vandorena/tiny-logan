@@ -98,3 +98,14 @@
 - Open water: already invents land at 500: both wakes become tree-lined spits; water pale blue (colour gap 51 vs v1 9).
   The FFT loss wants texture energy and finds it by adding structure where the render has none; the style bias leaves
   few high-noise steps to hold "water stays water". Same failure as v3 at 3000, six times sooner.
+
+### MultiDiffusion sampler (2026-12-03)
+- Choice: v3 step 2000 at x1.5 (user). v4 cancelled.
+- `pipeline/sample/multidiffusion.py` patches `BaseSDTrainProcess.sample` and then runs ai-toolkit's `run.py`: the
+  trainer loads model, turbo adapter and LoRA exactly as for the strength test, and the first sample call becomes
+  the sampler. It mirrors `generate_images`: assistant adapter off, `network.multiplier`, `with network:`.
+- Per window it builds inputs the way ai-toolkit's sampler does: `encode_prompt(..., control_images=[crop])` (the VL
+  text encoder sees the reference) and `encode_condition_images` for the reference latents. Positions are on the
+  32 px grid (`get_bucket_divisibility`). Turbo schedule = `TURBO_SAMPLE_SIGMAS` + 0, Euler x += (s1 - s0) v.
+- Loop checked on CPU with a stub model (pointwise velocity): blended windows equal a whole-canvas Euler pass
+  (max diff 5e-7), resume is exact, both grids cover every cell.
