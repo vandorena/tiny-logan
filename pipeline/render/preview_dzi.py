@@ -79,7 +79,7 @@ def main():
     print(f"wrote {out_dir}/index.html")
 
 
-INDEX = """<!doctype html>
+INDEX = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tiny Logan render</title>
 <style>
