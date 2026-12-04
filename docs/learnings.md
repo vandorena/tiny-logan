@@ -132,3 +132,16 @@
   Tested on CPU with a stub model and 2 workers, one killed mid-block: takeover resumed at step 3, phases in order,
   assembled latent = whole-canvas Euler (4e-7), 9 decode tiles stitched with 0 px difference.
 - Full run started 2026-12-03 as array 10023110 (tasks 10023113 / 10023110 own ids), both on gpu3104 (L40S): encode 0.31-0.37 s per window, 1.68 s per eval; ~22 min per phase-0 block. `latent_preview.py` maps latents to RGB with a linear fit on the pilot (4.2/255 error at 1/16 scale).
+
+### Full-map result (2026-12-04)
+- All 30 blocks + 108 decode tiles done (array 10023110). Land is faithful and painterly; decode-tile edges
+  (every 4096 px) are invisible.
+- **Block edges show a hard 1-2 px seam** (zigzag VAE ringing, buildings offset across it). Cause: `feather()`
+  puts the ramp inside the margin, so the margin cells next to the core are only 1/8 pinned and the new core
+  grows against them; `assemble()` then puts the *old* core there. Fix for next time: keep the later block's
+  margin latent and stitch with it (ramp deep in the margin, the outer margin edge equals the old latent exactly),
+  or put the seam where the pin weight is 1. Only cores were saved, so the margins are lost for this run.
+  The stub test could not see this (stub velocity ignores neighbours); the 1/16 latent seam score (~1.0) missed
+  it too: check block edges in the decode at full res.
+- Water shows soft per-block tone patches; the open sea at the bottom (flat blue filler in the render) came out
+  blotchy, with copied render glitches at its edge.
