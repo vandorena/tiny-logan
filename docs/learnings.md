@@ -145,3 +145,15 @@
   it too: check block edges in the decode at full res.
 - Water shows soft per-block tone patches; the open sea at the bottom (flat blue filler in the render) came out
   blotchy, with copied render glitches at its edge.
+
+### Water tone lines (2026-12-04)
+- Lines in the map's water were two things, neither on the 2048 px shot grid: per-block tone steps (6×5 block
+  edges) and source seams of the photo mosaic (straight polygon edges, e.g. a low-tide photo off Dorchester), which
+  the sampler copied faithfully.
+- Fixed in post (`pipeline/post/water_tone.py`): Poisson solve at 1/32 with target gradient 0 across those steps.
+  Anchors must be very weak (shore 1e-3, all 2e-5); at 0.3/1e-3 only half of a short bay's step went away.
+  The offset has to jump exactly where the image steps: per-block upsampling for block edges, per-pixel side
+  choice by colour at 1/8 for mosaic seams. A plain gradient threshold flags all real water gradients; seams are
+  found as sharp 3-cell steps that stand out locally, in long straight components.
+- Not fixable by tone: texture differences across a seam (sand ripples of the low-tide photo), and the 1–2 px
+  zigzag on block edges.
