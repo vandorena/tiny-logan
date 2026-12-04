@@ -22,6 +22,13 @@ Full map (TL_BLOCKS=<dir with blocks.json>, from pipeline/sample/prep_blocks.py;
   every block is done, the jobs decode the canvas in 4096 px tiles (each with a 256 px latent pad, cropped).
   A claim whose heartbeat is older than 30 min is taken over, so a killed job's block resumes from its last step.
   Writes <dir>/blocks/<id>/{latent_<step>.pt, core.pt, log.json} and <dir>/tiles/t_<ty>_<tx>.png.
+
+Patch pass (TL_BLOCKS + TL_PATCH=<name>, from pipeline/sample/prep_patch.py; slurm/sample_patch.sbatch):
+  One job re-samples <dir>/patches/<name>/: the free cells from noise with the patch's own render shots
+  (patch.json "color", synced to <TL_ROOT>/<color>), every other cell pinned to the finished map with a ramp.
+  After the last step the pin is applied once more at sigma 0, so pinned cells equal the map exactly and the
+  whole region latent (patch.pt) can be laid over the map without a seam. Then it re-decodes the tiles the region
+  touches into <dir>/patches/<name>/tiles/ (the map's own tiles are never overwritten).
 """
 
 import json
@@ -190,21 +197,25 @@ def region_noise(seed, cx, cy, h, w, c):
     return out
 
 
-def render_region(root, meta, x, y, w, h):
-    """Cleaned render for canvas-relative px (x, y, w, h), from the 2048 px shots in <root>/data/render/color."""
+def render_region(root, meta, x, y, w, h, overlay=None):
+    """Cleaned render for canvas-relative px (x, y, w, h), from the 2048 px shots in <root>/data/render/color
+    (or, where it has the shot, the `overlay` folder)."""
     S, cx0, cy0 = meta["shot"], meta["canvas"]["x0"], meta["canvas"]["y0"]
     X, Y = cx0 + x, cy0 + y
     out = Image.new("RGB", (w, h))
     for sy in range((Y // S) * S, Y + h, S):
         for sx in range((X // S) * S, X + w, S):
             p = f"{root}/data/render/color/{sx // S:+04d}_{sy // S:+04d}.png"
+            if overlay and os.path.exists(f"{overlay}/{sx // S:+04d}_{sy // S:+04d}.png"):
+                p = f"{overlay}/{sx // S:+04d}_{sy // S:+04d}.png"
             if os.path.exists(p):
                 out.paste(Image.open(p).convert("RGB"), (sx - X, sy - Y))
     return out
 
 
-def assemble(base, meta, cx, cy, w, h, c):
-    """Finished core latents over cells (cx, cy, w, h); returns (latent, mask of filled cells)."""
+def assemble(base, meta, cx, cy, w, h, c, patches=()):
+    """Finished core latents over cells (cx, cy, w, h), then any patches [(region px, latent)] laid over them;
+    returns (latent, mask of filled cells)."""
     x0, m = torch.zeros((1, c, h, w)), torch.zeros((1, 1, h, w))
     for b in meta["blocks"]:
         bx, by, bw, bh = (v // VAE for v in b["core"])
@@ -214,6 +225,11 @@ def assemble(base, meta, cx, cy, w, h, c):
         core = torch.load(f"{base}/blocks/{b['id']}/core.pt")
         x0[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = core[:, :, y1 - by:y2 - by, x1 - bx:x2 - bx]
         m[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = 1
+    for (px, py, pw, ph), lat in patches:
+        bx, by, bw, bh = px // VAE, py // VAE, pw // VAE, ph // VAE
+        x1, y1, x2, y2 = max(bx, cx), max(by, cy), min(bx + bw, cx + w), min(by + bh, cy + h)
+        if x1 < x2 and y1 < y2:
+            x0[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = lat[:, :, y1 - by:y2 - by, x1 - bx:x2 - bx]
     return x0, m
 
 
@@ -305,19 +321,20 @@ def run_block(sd, root, base, meta, b, sig, weight, q):
     log(f"{b['id']}: done in {(time.time() - t0) / 60:.1f} min")
 
 
-def decode_tile(sd, base, meta, ty, tx):
+def decode_tile(sd, base, meta, ty, tx, patches=(), out=None):
     c = sd.transformer.config.in_channels
     Wc, Hc, T = meta["canvas"]["w"] // VAE, meta["canvas"]["h"] // VAE, TILE // VAE
     x1, y1 = max(tx * T - PAD, 0), max(ty * T - PAD, 0)
     x2, y2 = min(tx * T + T + PAD, Wc), min(ty * T + T + PAD, Hc)
-    lat, m = assemble(base, meta, x1, y1, x2 - x1, y2 - y1, c)
+    lat, m = assemble(base, meta, x1, y1, x2 - x1, y2 - y1, c, patches)
     assert float(m.min()) == 1.0, "decode before every block is done"
     img = sd.decode_to_images(lat.to(sd.device_torch, sd.torch_dtype))[0]
     l, t = (tx * T - x1) * VAE, (ty * T - y1) * VAE
     img = img.crop((l, t, l + min(TILE, (Wc - tx * T) * VAE), t + min(TILE, (Hc - ty * T) * VAE)))
-    os.makedirs(f"{base}/tiles", exist_ok=True)
-    img.save(f"{base}/tiles/.t_{ty:02d}_{tx:02d}.png")
-    os.replace(f"{base}/tiles/.t_{ty:02d}_{tx:02d}.png", f"{base}/tiles/t_{ty:02d}_{tx:02d}.png")
+    out = out or f"{base}/tiles"
+    os.makedirs(out, exist_ok=True)
+    img.save(f"{out}/.t_{ty:02d}_{tx:02d}.png")
+    os.replace(f"{out}/.t_{ty:02d}_{tx:02d}.png", f"{out}/t_{ty:02d}_{tx:02d}.png")
 
 
 def run_worker(sd, base):
@@ -359,6 +376,59 @@ def run_worker(sd, base):
     log("all blocks and tiles done")
 
 
+def run_patch(sd, base, name):
+    root = os.environ["TL_ROOT"]
+    meta = json.loads(open(f"{base}/blocks.json").read())
+    pdir = f"{base}/patches/{name}"
+    P = json.loads(open(f"{pdir}/patch.json").read())
+    sig, c, dev = sigmas(sd), sd.transformer.config.in_channels, sd.device_torch
+    n = meta["win"] // VAE
+    weight = (tent(n)[:, None] * tent(n)[None, :]).to(dev)
+    rx, ry, rw, rh = P["region"]
+    H, W = rh // VAE, rw // VAE
+    free = torch.from_numpy(np.load(f"{pdir}/free.npy")).float()[None, None]
+    assert free.shape[-2:] == (H, W), (free.shape, H, W)
+    x0, m = assemble(base, meta, rx // VAE, ry // VAE, W, H, c)
+    assert float(m.min()) == 1.0, "patch before every block is done"
+    pw = feather(1 - free, P["ramp"] // VAE)  # pin weight: 0 on free cells, ramping to 1 into the pinned side
+    noise = region_noise(meta["seed"], rx // VAE, ry // VAE, H, W, c)
+    log(f"patch {name}: region {rx},{ry} {rw}x{rh}, free {float(free.mean()):.0%}, "
+        f"windows {len(P['grids'][0])}+{len(P['grids'][1])}")
+    ckpt = f"{pdir}/steps"
+    os.makedirs(ckpt, exist_ok=True)
+    timing = []
+    if not os.path.exists(f"{pdir}/patch.pt"):
+        t0 = time.time()
+        render = render_region(root, meta, rx, ry, rw, rh, overlay=f"{root}/{P['color']}")
+        grids = [[(w["x"], w["y"], to_cpu(window_inputs(sd, render, dict(x=w["x"], y=w["y"], caption=P["captions"][w["c"]]),
+                                                        meta["win"]))) for w in g] for g in P["grids"]]
+        log(f"patch {name}: encoded {sum(map(len, grids))} windows in {time.time() - t0:.0f}s")
+        x, start = resume(ckpt)
+        x = noise.clone() if x is None else x
+        if start:
+            log(f"patch {name}: resuming after step {start}")
+        x, timing = denoise(sd, grids, x.to(dev), start, sig, weight, ckpt, (pw.to(dev), x0.to(dev), noise.to(dev)),
+                            tag=f"{name} ")
+        x = (pw.to(dev) * x0.to(dev) + (1 - pw.to(dev)) * x).cpu()  # pinned cells = the map, exactly
+        torch.save(x, f"{pdir}/patch.tmp")
+        os.replace(f"{pdir}/patch.tmp", f"{pdir}/patch.pt")
+        for f in os.listdir(ckpt):
+            os.remove(f"{ckpt}/{f}")
+        log(f"patch {name}: sampled in {(time.time() - t0) / 60:.1f} min, max change outside the ramp "
+            f"{float(((x - x0).abs() * (pw >= 1)).max()):.2e}")
+    patch = [((rx, ry, rw, rh), torch.load(f"{pdir}/patch.pt"))]
+    T = TILE
+    tiles = [(ty, tx) for ty in range(ry // T, (ry + rh - 1) // T + 1) for tx in range(rx // T, (rx + rw - 1) // T + 1)]
+    for i, (ty, tx) in enumerate(tiles):
+        if os.path.exists(f"{pdir}/tiles/t_{ty:02d}_{tx:02d}.png"):
+            continue
+        t1 = time.time()
+        decode_tile(sd, base, meta, ty, tx, patch, out=f"{pdir}/tiles")
+        log(f"patch {name}: tile {(ty, tx)} {time.time() - t1:.0f}s, {i + 1}/{len(tiles)}")
+    json.dump(dict(patch=name, step_s=timing, tiles=len(tiles), gpu=torch.cuda.get_device_name()),
+              open(f"{pdir}/log.json", "w"), indent=1)
+
+
 def md_sample(self, step=None, is_first=False):
     """Replaces the trainer's first sample call: same model state as generate_images, then MultiDiffusion."""
     sd = self.sd
@@ -371,7 +441,9 @@ def md_sample(self, step=None, is_first=False):
     log(f"LoRA {os.environ.get('TL_LORA')} at x{net.multiplier}")
     with net, torch.no_grad():
         assert net.is_active
-        if os.environ.get("TL_BLOCKS"):
+        if os.environ.get("TL_PATCH"):
+            run_patch(sd, os.environ["TL_BLOCKS"], os.environ["TL_PATCH"])
+        elif os.environ.get("TL_BLOCKS"):
             run_worker(sd, os.environ["TL_BLOCKS"])
         else:
             multidiffusion(sd, os.environ["TL_REGION"])
