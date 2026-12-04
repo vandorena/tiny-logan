@@ -10,7 +10,6 @@ scores (step across the block edge / mean step on nearby lines; ~1 = invisible).
 """
 
 import json
-import shutil
 from pathlib import Path
 
 import numpy as np
@@ -58,13 +57,13 @@ def main():
             print(f"{b['id']}|{r} seam {seam(o, x + w, y, y + h, True):.2f}")
         if d in done:
             print(f"{b['id']}/{d} seam {seam(o, y + h, x, x + w, False):.2f}")
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir(parents=True)
+    OUT.mkdir(parents=True, exist_ok=True)  # keeps sample.dzi from full_dzi.py
+    full = (OUT / "sample.dzi").exists()
     Image.fromarray(out).save(OUT / "sample.webp", quality=90)
     blocks = [dict(id=b["id"], p=b["phase"], r=b["core"], done=b["id"] in done) for b in meta["blocks"]]
     page = PAGE.replace("__W__", str(c["w"])).replace("__BLOCKS__", json.dumps(blocks)).replace(
-        "__INFO__", f"{len(done)}/{len(meta['blocks'])} blocks")
+        "__INFO__", "full-res decode" if full else f"{len(done)}/{len(meta['blocks'])} blocks, 1/16 latent preview").replace(
+        "__SRC__", "'sample.dzi'" if full else "{ type: 'image', url: 'sample.webp', buildPyramid: true }")
     (OUT / "index.html").write_text(page)
     print(f"{len(done)}/{len(meta['blocks'])} blocks -> {OUT / 'index.html'}  (http://127.0.0.1:8765/full/)")
 
@@ -94,7 +93,7 @@ PAGE = """<!doctype html>
 <div id="v"></div>
 <div id="bar"><i></i></div>
 <div class="tag" id="tl">render</div><div class="tag" id="tr">MultiDiffusion</div>
-<div class="panel" id="hud"><b>Tiny Logan: full run</b> <span>· __INFO__ · sample is a 1/16 latent preview, pending blocks show the render</span><br>
+<div class="panel" id="hud"><b>Tiny Logan: full run</b> <span>· __INFO__ · pending blocks show the render</span><br>
   <span id="z">scroll or pinch to zoom · drag the yellow bar to swipe</span></div>
 <div class="panel" id="ctl">
   <label><input type="checkbox" id="sOn" checked> MultiDiffusion <span style="opacity:.6">(space)</span></label>
@@ -108,7 +107,7 @@ PAGE = """<!doctype html>
   const v = OpenSeadragon({ id: 'v', tileSources: '../tiles.dzi', prefixUrl: 'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/images/',
     maxZoomPixelRatio: 4, showNavigator: true, navigatorPosition: 'BOTTOM_RIGHT', visibilityRatio: 0.5, animationTime: 0.6 });
   let S = null, bx = 0.5, boxes = [];
-  v.addTiledImage({ tileSource: { type: 'image', url: 'sample.webp', buildPyramid: true }, x: 0, width: 1,
+  v.addTiledImage({ tileSource: __SRC__, x: 0, width: 1,
     success: e => { S = e.item; upd(); } });
   function upd() {
     if (!S) return;
