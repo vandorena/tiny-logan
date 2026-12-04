@@ -1,6 +1,7 @@
 """Deep Zoom pyramid of the decoded full-map sample, for the full-run page (full_preview.py).
 
     PYTHONPATH=. uv run --with pillow python -m pipeline.sample.full_dzi   ->  http://127.0.0.1:8765/full/
+    ... full_dzi data/sample/full/tiles_tone data/preview/full_tone        another tile set, its own page folder
 
 Reads data/sample/full/tiles/t_<ty>_<tx>.png (4096 px decode tiles from multidiffusion.py, edge tiles smaller)
 and writes data/preview/full/sample.dzi + sample_files/, on the same canvas as the render's ../tiles.dzi.
@@ -11,12 +12,15 @@ from __future__ import annotations
 import json
 import math
 from concurrent.futures import ProcessPoolExecutor
+import shutil
+import sys
 from pathlib import Path
 
 from PIL import Image
 
 SRC = Path("data/sample/full")
-OUT = Path("data/preview/full")
+TILES = Path(sys.argv[1]) if len(sys.argv) > 1 else SRC / "tiles"
+OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("data/preview/full")
 TILE, BIG, EXT = 512, 4096, "jpg"
 meta = json.loads((SRC / "blocks.json").read_text())
 W, H = meta["canvas"]["w"], meta["canvas"]["h"]
@@ -54,7 +58,10 @@ def down(args):
 
 
 def main():
-    tiles = sorted((SRC / "tiles").glob("t_*.png"))
+    tiles = sorted(TILES.glob("t_*.png"))
+    if OUT != Path("data/preview/full"):  # reuse the full-run page (it points at ../tiles.dzi and sample.dzi)
+        OUT.mkdir(parents=True, exist_ok=True)
+        shutil.copy("data/preview/full/index.html", OUT / "index.html")
     want = math.ceil(H / BIG) * math.ceil(W / BIG)
     print(f"{len(tiles)}/{want} decode tiles, canvas {W} x {H}, levels 0..{MAXL}")
     for l in range(MAXL + 1):
