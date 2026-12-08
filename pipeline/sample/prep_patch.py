@@ -3,6 +3,7 @@
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with shapely --with opencv-python-headless \
       python -m pipeline.sample.prep_patch sea
 
+Patch "seams": a strip along every inner block edge (the zigzag seam). Patch "fix": sea + seams in one pass.
 Patch "sea": the filler sea replaced by pipeline/render/sea_fill.py (mask data/render/seafill/mask32.npy, new
 colour shots in data/render/seafill/color). Writes data/sample/full/patches/<name>/{patch.json, free.npy}.
 
@@ -32,7 +33,29 @@ from pipeline.train.prep_lora import caption
 
 BASE = Path("data/sample/full")
 VAE, MARGIN, RAMP = 16, 768, 128
-PATCHES = {"sea": dict(mask32="data/render/seafill/mask32.npy", color="data/render/seafill/color")}
+SEAM_HALF = 96  # px each side of a block edge re-sampled by the "seams" patch
+SEA = "data/render/seafill/mask32.npy"
+PATCHES = {"sea": dict(mask32=SEA, color="data/render/seafill/color"),
+           "seams": dict(mask32="seams", color="data/render/seafill/color"),
+           "fix": dict(mask32=SEA + "+seams", color="data/render/seafill/color")}
+
+
+def seam_mask(c):
+    """32 px cells within SEAM_HALF of an inner block edge (the 1-2 px zigzag where cores were butted together)."""
+    m = np.zeros((c["h"] // 32, c["w"] // 32), bool)
+    k = SEAM_HALF // 32
+    for e in PB.edges(PB.NX, c["w"])[1:-1]:
+        m[:, e // 32 - k:e // 32 + k] = True
+    for e in PB.edges(PB.NY, c["h"])[1:-1]:
+        m[e // 32 - k:e // 32 + k, :] = True
+    return m
+
+
+def load_mask(spec, c):
+    m = np.zeros((c["h"] // 32, c["w"] // 32), bool)
+    for part in spec.split("+"):
+        m |= seam_mask(c) if part == "seams" else np.load(part).astype(bool)
+    return m
 
 
 def color_crop(x, y, over):
@@ -61,7 +84,7 @@ def main(name):
     meta = json.loads((BASE / "blocks.json").read_text())
     c = meta["canvas"]
     Wl, Hl = c["w"] // VAE, c["h"] // VAE
-    free = np.kron(np.load(cfg["mask32"]), np.ones((2, 2), bool))[:Hl, :Wl]  # 32 px cells -> 16 px cells
+    free = np.kron(load_mask(cfg["mask32"], c), np.ones((2, 2), bool))[:Hl, :Wl]  # 32 px cells -> 16 px cells
     ys, xs = np.where(free)
     xs, ys = np.array(xs.tolist()), np.array(ys.tolist())
     x1 = max((xs.min() * VAE - MARGIN) // 32 * 32, 0)
