@@ -157,3 +157,12 @@
   found as sharp 3-cell steps that stand out locally, in long straight components.
 - Not fixable by tone: texture differences across a seam (sand ripples of the low-tide photo), and the 1–2 px
   zigzag on block edges.
+
+### Patch pass came back NaN (2026-12-10)
+- First `fix` patch run (job 10379852, 4 h 40 min on an L40S) decoded black tiles: the latent was NaN. Cause: the
+  MultiDiffusion step divides by the window weights (`acc / wsum`); a patch only has windows near its free cells,
+  so every other cell was 0/0. Re-pinning didn't help (`1 * x0 + 0 * NaN` is NaN), and grid B's windows then read
+  those cells and spread NaN through the whole patch. Block runs never hit it: their windows cover every cell.
+- Fix: `wsum.clamp_min(1e-8)` (uncovered cells keep x, then get pinned) and a NaN check after every step that
+  stops the job, so a bad run fails after one step instead of five hours. Reproduced and checked on CPU with a
+  stand-in velocity that mixes each window.

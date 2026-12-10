@@ -115,7 +115,10 @@ def denoise(sd, grids, x, start, sig, weight, ckpt, pin=None, beat=None, tag="")
             v = velocity(sd, x[:, :, ly:ly + n, lx:lx + n], sig[i], to_dev(inp, dev))
             acc[:, :, ly:ly + n, lx:lx + n] += v * weight
             wsum[:, :, ly:ly + n, lx:lx + n] += weight
-        x = x + (sig[i + 1] - sig[i]) * (acc / wsum)
+        # cells no window covers (a patch only has windows near its free cells) keep x: 0/0 would be NaN
+        x = x + (sig[i + 1] - sig[i]) * (acc / wsum.clamp_min(1e-8))
+        if not torch.isfinite(x).all():
+            raise RuntimeError(f"{tag}step {i + 1}: latent has NaN/inf, stopping")
         torch.save(x.cpu(), f"{ckpt}/latent_{i + 1}.pt")
         timing.append(round(time.time() - t1, 1))
         log(f"{tag}step {i + 1}/{len(sig) - 1}  grid {'AB'[i % 2]}  {len(grid)} windows  {timing[-1]}s")
