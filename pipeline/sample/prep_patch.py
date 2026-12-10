@@ -37,7 +37,9 @@ SEAM_HALF = 96  # px each side of a block edge re-sampled by the "seams" patch
 SEA = "data/render/seafill/mask32.npy"
 PATCHES = {"sea": dict(mask32=SEA, color="data/render/seafill/color"),
            "seams": dict(mask32="seams", color="data/render/seafill/color"),
-           "fix": dict(mask32=SEA + "+seams", color="data/render/seafill/color")}
+           "fix": dict(mask32=SEA + "+seams", color="data/render/seafill/color"),
+           # quick GPU check before a big pass: the seams within 1536 px of one block corner (Logan terminals)
+           "test": dict(mask32="seams", color="data/render/seafill/color", box=[23552 - 1536, 13920 - 1536, 3072, 3072])}
 
 
 def seam_mask(c):
@@ -84,7 +86,11 @@ def main(name):
     meta = json.loads((BASE / "blocks.json").read_text())
     c = meta["canvas"]
     Wl, Hl = c["w"] // VAE, c["h"] // VAE
-    free = np.kron(load_mask(cfg["mask32"], c), np.ones((2, 2), bool))[:Hl, :Wl]  # 32 px cells -> 16 px cells
+    m32 = load_mask(cfg["mask32"], c)
+    if "box" in cfg:  # keep only the free cells inside box (canvas px from the top-left)
+        bx, by, bw, bh = (v // 32 for v in cfg["box"])
+        m32[:by], m32[by + bh:], m32[:, :bx], m32[:, bx + bw:] = False, False, False, False
+    free = np.kron(m32, np.ones((2, 2), bool))[:Hl, :Wl]  # 32 px cells -> 16 px cells
     ys, xs = np.where(free)
     xs, ys = np.array(xs.tolist()), np.array(ys.tolist())
     x1 = max((xs.min() * VAE - MARGIN) // 32 * 32, 0)
