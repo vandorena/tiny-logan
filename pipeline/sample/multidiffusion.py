@@ -29,6 +29,9 @@ Patch pass (TL_BLOCKS + TL_PATCH=<name>, from pipeline/sample/prep_patch.py; slu
   After the last step the pin is applied once more at sigma 0, so pinned cells equal the map exactly and the
   whole region latent (patch.pt) can be laid over the map without a seam. Then it re-decodes the tiles the region
   touches into <dir>/patches/<name>/tiles/ (the map's own tiles are never overwritten).
+  patch.json "base_layers" ([{region, latent}], latent relative to <dir>) are laid over the blocks first, so a
+  patch can build on an earlier one (the north extension pins to the seam-fixed map). Free cells may lie outside
+  every block (new canvas area); pinned ones may not.
 """
 
 import json
@@ -233,6 +236,7 @@ def assemble(base, meta, cx, cy, w, h, c, patches=()):
         x1, y1, x2, y2 = max(bx, cx), max(by, cy), min(bx + bw, cx + w), min(by + bh, cy + h)
         if x1 < x2 and y1 < y2:
             x0[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = lat[:, :, y1 - by:y2 - by, x1 - bx:x2 - bx]
+            m[:, :, y1 - cy:y2 - cy, x1 - cx:x2 - cx] = 1
     return x0, m
 
 
@@ -391,8 +395,11 @@ def run_patch(sd, base, name):
     H, W = rh // VAE, rw // VAE
     free = torch.from_numpy(np.load(f"{pdir}/free.npy")).float()[None, None]
     assert free.shape[-2:] == (H, W), (free.shape, H, W)
-    x0, m = assemble(base, meta, rx // VAE, ry // VAE, W, H, c)
-    assert float(m.min()) == 1.0, "patch before every block is done"
+    # base layers: finished patches laid over the blocks first (e.g. the seam-fixed map), region in this canvas's px
+    layers = [(tuple(L["region"]), torch.load(f"{base}/{L['latent']}")) for L in P.get("base_layers", [])]
+    x0, m = assemble(base, meta, rx // VAE, ry // VAE, W, H, c, layers)
+    # every pinned cell must be filled; free cells may be empty (new canvas area, e.g. an extension)
+    assert float((m + free).min()) >= 1.0, "patch before every block is done"
     pw = feather(1 - free, P["ramp"] // VAE)  # pin weight: 0 on free cells, ramping to 1 into the pinned side
     noise = region_noise(meta["seed"], rx // VAE, ry // VAE, H, W, c)
     log(f"patch {name}: region {rx},{ry} {rw}x{rh}, free {float(free.mean()):.0%}, "
@@ -419,7 +426,7 @@ def run_patch(sd, base, name):
             os.remove(f"{ckpt}/{f}")
         log(f"patch {name}: sampled in {(time.time() - t0) / 60:.1f} min, max change outside the ramp "
             f"{float(((x - x0).abs() * (pw >= 1)).max()):.2e}")
-    patch = [((rx, ry, rw, rh), torch.load(f"{pdir}/patch.pt"))]
+    patch = layers + [((rx, ry, rw, rh), torch.load(f"{pdir}/patch.pt"))]
     T = TILE
     tiles = [(ty, tx) for ty in range(ry // T, (ry + rh - 1) // T + 1) for tx in range(rx // T, (rx + rw - 1) // T + 1)]
     for i, (ty, tx) in enumerate(tiles):

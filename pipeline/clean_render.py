@@ -1,7 +1,7 @@
 """Clean the raw render before the teacher and sampler see it.
 
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with shapely --with opencv-python-headless \
-        python -m pipeline.clean_render [--only ID,ID] [--debug]
+        python -m pipeline.clean_render [--only ID,ID] [--debug] [--src=DIR --dst=DIR]
 
 Reads data/render/main (never writes there), writes data/render/clean/{color,height,mask}/<id>.png.
   1. Aircraft and apron vehicles: pixels > 1.5 m above local ground whose ground footprint
@@ -30,6 +30,11 @@ from shapely.ops import polygonize, unary_union
 from pipeline.geo import Camera
 
 SRC, DST = Path("data/render/main"), Path("data/render/clean")
+for _a in sys.argv:  # --src=DIR --dst=DIR: clean another render (e.g. data/render/north -> data/render/north_clean)
+    if _a.startswith("--src="):
+        SRC = Path(_a[6:])
+    if _a.startswith("--dst="):
+        DST = Path(_a[6:])
 SHOT, PAD = 2048, 384
 GROUND_H = -24.5          # ENU up of Logan pavement (runway -24.4, Terminal C apron -24.9)
 MIN_REL, MAX_REL = 1.8, 26.0
