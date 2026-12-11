@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tiny Logan patch pass over the finished full map (pipeline/sample/multidiffusion.py, TL_PATCH mode).
 #   sbatch sample_patch.sbatch sea      re-sample the filler sea with the sea_fill render (rerun resumes)
+#   sbatch --export=ALL,TL_BLOCKS=/oscar/scratch/$USER/tiny-logan/data/sample/north sample_patch.sbatch north
 # Reads data/sample/full/{blocks.json, blocks/*/core.pt, patches/<name>/{patch.json,free.npy}} and the patch's
 # colour shots (patch.json "color", e.g. data/render/seafill/color); writes data/sample/full/patches/<name>/
 # {patch.pt, tiles/, log.json}. The map's own tiles are never touched. sea: ~1.8 GPU h + 40 tiles, one GPU.
@@ -16,7 +17,7 @@ set -euo pipefail
 
 PATCH="${1:?usage: sbatch sample_patch.sbatch <patch name>}"
 export TL_ROOT="/oscar/scratch/$USER/tiny-logan"
-export TL_BLOCKS="$TL_ROOT/data/sample/full"
+export TL_BLOCKS="${TL_BLOCKS:-$TL_ROOT/data/sample/full}"   # TL_BLOCKS=.../data/sample/north for the north rows
 export TL_PATCH="$PATCH"
 export TL_NAME="sample_patch_$PATCH"   # its own run folder: never resumes a training run
 # same LoRA and strength as the full run
