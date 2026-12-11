@@ -24,6 +24,7 @@ matches, so the correction switches where the image steps, not over the 1/32 ban
 from __future__ import annotations
 
 import json
+import os
 import re
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -34,7 +35,11 @@ from scipy import ndimage as ndi
 from scipy import sparse
 from scipy.sparse.linalg import spsolve
 
-BASE = Path("data/sample/full")
+# TL_BASE / TL_RENDER / TL_HELL: another canvas (the north extension: data/sample/north, data/render/ext,
+# data/render/ext/hell32.npy); TL_EDGES_REDRAWN=1 when its base tiles already have the block edges redrawn
+BASE = Path(os.environ.get("TL_BASE", "data/sample/full"))
+RENDER = os.environ.get("TL_RENDER")
+HELL = os.environ.get("TL_HELL", "data/render/main/hell32.npy")
 OUT = BASE / "tiles_tone"
 B, T, F = 32, 4096, 8
 SEA_LEVEL = -28.4
@@ -73,7 +78,7 @@ def edges_redrawn():
     return False
 
 
-REDRAWN = edges_redrawn()
+REDRAWN = os.environ.get("TL_EDGES_REDRAWN") == "1" or edges_redrawn()
 
 
 def small(args):
@@ -90,7 +95,20 @@ def sample_overview(paths):
     return ov
 
 
+def render_shot(p):
+    return p.stem, np.asarray(Image.open(p).convert("RGB").resize((2048 // B,) * 2, Image.BOX), np.float32)
+
+
 def render_overview():
+    if RENDER:  # one folder of 2048 px colour shots named <sx>_<sy> on this canvas
+        ov = np.zeros((H32, W32, 3), np.float32)
+        with ProcessPoolExecutor(8) as ex:
+            for sid, a in ex.map(render_shot, sorted((Path(RENDER) / "color").glob("*.png"))):
+                sx, sy = (int(v) for v in sid.split("_"))
+                x, y = sx * 2048 - meta["canvas"]["x0"], sy * 2048 - meta["canvas"]["y0"]
+                if 0 <= x < CW and 0 <= y < CH:
+                    ov[y // B:(y + 2048) // B, x // B:(x + 2048) // B] = a
+        return ov
     from pipeline.render import sea_fill as S
     assert (S.SX0 * S.SHOT, S.SY0 * S.SHOT) == (meta["canvas"]["x0"], meta["canvas"]["y0"])
     ov, _ = S.overview()
@@ -255,7 +273,7 @@ def main():
     paths = tile_paths()
     print(f"{len(paths)} tiles ({sum('patches' in str(p) for p in paths.values())} from patches)")
     sov, rov = sample_overview(paths), render_overview()
-    he = np.load("data/render/main/hell32.npy")[:H32, :W32]
+    he = np.load(HELL)[:H32, :W32]
     water = ndi.binary_opening((he < SEA_LEVEL + 0.6) | np.isnan(he), iterations=1)
     blk = block_map()
     seam = seams(rov, water)

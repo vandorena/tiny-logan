@@ -10,6 +10,7 @@ lat/lon. `up_m` raises the centre for tall subjects so their tops stay in frame.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +18,7 @@ from PIL import Image, ImageDraw
 
 from pipeline.geo import Camera
 
-SRC = Path("data/render/clean")
+SRC = Path(os.environ.get("TL_RENDER", "data/render/clean"))  # TL_RENDER=data/render/ext for the north rows
 OUT = Path("data/teacher/bakeoff/frames")
 F, SHOT = 1024, 2048
 SEA = -28.4  # ellipsoidal MSL

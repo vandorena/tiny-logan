@@ -39,7 +39,11 @@ PATCHES = {"sea": dict(mask32=SEA, color="data/render/seafill/color"),
            "seams": dict(mask32="seams", color="data/render/seafill/color"),
            "fix": dict(mask32=SEA + "+seams", color="data/render/seafill/color"),
            # quick GPU check before a big pass: the seams within 1536 px of one block corner (Logan terminals)
-           "test": dict(mask32="seams", color="data/render/seafill/color", box=[23552 - 1536, 13920 - 1536, 3072, 3072])}
+           "test": dict(mask32="seams", color="data/render/seafill/color", box=[23552 - 1536, 13920 - 1536, 3072, 3072]),
+           # the 4 new shot rows on top (prep_north.py; run with TL_RENDER=data/render/ext), pinned to the
+           # seam-fixed map below them
+           "north": dict(base="data/sample/north", mask32="top:8192", color="data/render/ext_overlay/color",
+                         base_layers=[dict(region=[0, 8192, 47104, 34816], latent="../full/patches/fix/patch.pt")])}
 
 
 def seam_mask(c):
@@ -56,7 +60,10 @@ def seam_mask(c):
 def load_mask(spec, c):
     m = np.zeros((c["h"] // 32, c["w"] // 32), bool)
     for part in spec.split("+"):
-        m |= seam_mask(c) if part == "seams" else np.load(part).astype(bool)
+        if part.startswith("top:"):  # every cell above canvas px y
+            m[:int(part[4:]) // 32] = True
+        else:
+            m |= seam_mask(c) if part == "seams" else np.load(part).astype(bool)
     return m
 
 
@@ -83,7 +90,8 @@ def water(args):
 
 def main(name):
     cfg = PATCHES[name]
-    meta = json.loads((BASE / "blocks.json").read_text())
+    base = Path(cfg.get("base", BASE))
+    meta = json.loads((base / "blocks.json").read_text())
     c = meta["canvas"]
     Wl, Hl = c["w"] // VAE, c["h"] // VAE
     m32 = load_mask(cfg["mask32"], c)
@@ -101,7 +109,7 @@ def main(name):
     rw, rh = x2 - x1, y2 - y1
     f = free[y1 // VAE:y2 // VAE, x1 // VAE:x2 // VAE]
     near = ndi.binary_dilation(f, iterations=RAMP // VAE)  # free + ramp cells
-    out = BASE / "patches" / name
+    out = base / "patches" / name
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "free.npy", f.astype(np.uint8))
     n = WIN // VAE
@@ -123,7 +131,7 @@ def main(name):
             gl.append(dict(x=x, y=y, c=caps.index(cap)))
         gi.append(gl)
     info = dict(name=name, region=[x1, y1, rw, rh], ramp=RAMP, color=cfg["color"], captions=caps, grids=gi,
-                changed=sorted(p.stem for p in Path(cfg["color"]).glob("*.png")))
+                changed=sorted(p.stem for p in Path(cfg["color"]).glob("*.png")), base_layers=cfg.get("base_layers", []))
     (out / "patch.json").write_text(json.dumps(info))
     evals = 4 * (len(gi[0]) + len(gi[1]))
     T = 4096
