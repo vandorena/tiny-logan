@@ -166,3 +166,15 @@
 - Fix: `wsum.clamp_min(1e-8)` (uncovered cells keep x, then get pinned) and a NaN check after every step that
   stops the job, so a bad run fails after one step instead of five hours. Reproduced and checked on CPU with a
   stand-in velocity that mixes each window.
+
+### Seam + sea patch pass (2026-12-10)
+- Before a big patch run, run the small `test` patch (one block corner at Logan, 44 windows, 8.5 min incl. model
+  load): it has windowless cells like the big one and real seams to look at. It caught nothing this time, but it
+  would have caught the NaN for 10 min of GPU instead of 4 h 40 min.
+- `fix` (sea + 192 px strips along every block edge, 2,191 windows): 4 h 51 min on an L40S. The zigzag is gone at
+  full res (buildings and jet bridges continuous), the sea's block grid and copied render glitches are gone.
+- The redrawn strips come out a little darker/lighter in open water, a soft 400 px band. water_tone now notices
+  the edges were redrawn: one offset for the whole map (the per-block jump would cut through the strip) and zero
+  target gradient inside the strips, which evens the band out.
+- Left: the open sea is still mottled (sea_fill's low-frequency field + the sampler), and the dark rim where the
+  photo water met the old filler still shows as a curved line.
