@@ -3,7 +3,8 @@
     PYTHONPATH=. uv run python -m pipeline.post.site
     cd data/preview && python3 -m http.server 8765   ->  http://127.0.0.1:8765/  and  /dev/
 
-- /            data/preview/index.html: the finished map (map/sample.dzi, from full_dzi on tiles_tone), nothing on top.
+- /            data/preview/index.html: the finished map (map/sample.dzi, from full_dzi on tiles_tone) alone:
+               no buttons, mini-map or text.
 - /dev/        data/preview/dev/index.html: a card per page under dev/ (PAGES below, newest first; any other dev/*/
                page is listed too, untitled pages by folder name).
 Every viewer script writes under data/preview/dev/<name>/; rerun this after adding one.
@@ -71,7 +72,7 @@ def cards():
 def main():
     dzi = (ROOT / "map" / "sample.dzi").read_text()
     w, h = (int(v) for v in re.search(r'Width="(\d+)" Height="(\d+)"', dzi).groups())
-    (ROOT / "index.html").write_text(MAP.replace("__W__", f"{w:,}").replace("__H__", f"{h:,}"))
+    (ROOT / "index.html").write_text(MAP)
     (DEV / "index.html").write_text(INDEX.replace("__CARDS__", cards()))
     print(f"wrote {ROOT / 'index.html'} ({w} x {h}) and {DEV / 'index.html'}")
 
@@ -80,21 +81,14 @@ MAP = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tiny Logan</title>
 <style>
-  :root { --bg:#0f1720; --fg:#e6edf3; --muted:#8b98a5; }
-  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.4 system-ui,sans-serif; overflow:hidden; }
+  html,body { margin:0; height:100%; background:#0f1720; overflow:hidden; }
   #v { position:absolute; inset:0; }
-  #hud { position:absolute; left:12px; top:56px; background:rgba(15,23,32,.85); padding:8px 12px; border-radius:8px; }
-  #hud b { font-weight:600 } #hud span { color:var(--muted) } #hud a { color:var(--muted); }
 </style></head><body>
 <div id="v"></div>
-<div id="hud"><b>Tiny Logan</b> <span>· __W__ × __H__ px · <a href="dev/">dev pages</a></span><br>
-  <span id="z">scroll or pinch to zoom</span></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
 <script>
-  const v = OpenSeadragon({ id: 'v', tileSources: 'map/sample.dzi', prefixUrl: 'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/images/',
-    maxZoomPixelRatio: 4, showNavigator: true, navigatorPosition: 'BOTTOM_RIGHT', visibilityRatio: 0.5, animationTime: 0.6 });
-  v.addHandler('zoom', () => { const r = v.viewport.viewportToImageZoom(v.viewport.getZoom(true));
-    document.getElementById('z').textContent = `zoom ${(r * 100).toFixed(r < .1 ? 1 : 0)}% of full res`; });
+  OpenSeadragon({ id: 'v', tileSources: 'map/sample.dzi', showNavigationControl: false, showNavigator: false,
+    maxZoomPixelRatio: 4, visibilityRatio: 0.5, animationTime: 0.6 });
 </script></body></html>
 """
 
