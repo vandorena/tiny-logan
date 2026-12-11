@@ -14,6 +14,9 @@ Two kinds of steps in the water:
 At 1/32, a Poisson solve keeps the water's own colour gradients everywhere except across those steps (target 0),
 anchored to the original colour at the shore and weakly everywhere. The difference (offset) is spread over
 hundreds of px instead of one line. It is upsampled per block, so its jump lands exactly on the block edge.
+Once a patch has redrawn the block edges (prep_patch "seams"/"fix"), there are no block steps left: the map is
+one piece, and inside the redrawn strips (SEAM_BAND cells of each edge) the target gradient is 0 too, so the
+strip's own small tone change is evened out into the water around it.
 Along imagery seams it is redone at 1/8: each pixel of the seam band takes the offset of the side whose colour it
 matches, so the correction switches where the image steps, not over the 1/32 band.
 """
@@ -37,6 +40,7 @@ B, T, F = 32, 4096, 8
 SEA_LEVEL = -28.4
 SHORE_W, ALL_W = 1e-3, 2e-5      # anchor weights: water next to land, everywhere
 SEAM_T, SEAM_LEN, SEAM_RATIO = 20, 40, 16
+SEAM_BAND = 7                    # 1/32 cells each side of a block edge: redrawn strip (96 px) + ramp (128 px)
 
 meta = json.loads((BASE / "blocks.json").read_text())
 CW, CH = meta["canvas"]["w"], meta["canvas"]["h"]
@@ -50,6 +54,26 @@ def tile_paths():
         for p in d.glob("t_*.png"):
             out[tuple(int(v) for v in re.findall(r"\d+", p.stem))] = p
     return out
+
+
+def edges_redrawn():
+    """True if a patch with decoded tiles re-sampled (nearly) every block edge."""
+    v = sorted({b["core"][0] for b in meta["blocks"]} - {0})
+    h = sorted({b["core"][1] for b in meta["blocks"]} - {0})
+    for d in (BASE / "patches").glob("*/tiles"):
+        if not (d.parent / "free.npy").exists() or not any(d.glob("t_*.png")):
+            continue
+        f = np.load(d.parent / "free.npy").astype(bool)
+        rx, ry, rw, rh = json.loads((d.parent / "patch.json").read_text())["region"]
+        if (rx, ry, rw, rh) != (0, 0, CW, CH):
+            continue
+        cells = [f[:, e // 16 - 1:e // 16 + 1] for e in v] + [f[e // 16 - 1:e // 16 + 1, :] for e in h]
+        if np.mean([c.mean() for c in cells]) > 0.95:
+            return True
+    return False
+
+
+REDRAWN = edges_redrawn()
 
 
 def small(args):
@@ -78,6 +102,8 @@ def render_overview():
 
 
 def block_map():
+    if REDRAWN:
+        return np.zeros((H32, W32), int)
     blk = np.full((H32, W32), -1)
     for k, b in enumerate(meta["blocks"]):
         x, y, w, h = b["core"]
@@ -103,7 +129,16 @@ def seams(rov, water):
     return ndi.binary_dilation(np.isin(lab, keep), iterations=2)
 
 
-def solve(sov, water, blk, seam):
+def edge_band():
+    m = np.zeros((H32, W32), bool)
+    for x in {b["core"][0] for b in meta["blocks"]} - {0}:
+        m[:, x // B - SEAM_BAND:x // B + SEAM_BAND] = True
+    for y in {b["core"][1] for b in meta["blocks"]} - {0}:
+        m[y // B - SEAM_BAND:y // B + SEAM_BAND, :] = True
+    return m
+
+
+def solve(sov, water, blk, seam, flat=None):
     # low frequencies of the sample, blurred within each block only, so block steps stay on the block edge
     L = np.zeros_like(sov)
     for k in np.unique(blk[water]):
@@ -117,6 +152,8 @@ def solve(sov, water, blk, seam):
         a, b = idx[:H32 - dy, :W32 - dx], idx[dy:, dx:]
         ok = (a >= 0) & (b >= 0)
         cross = (blk[:H32 - dy, :W32 - dx] != blk[dy:, dx:]) | seam[:H32 - dy, :W32 - dx] | seam[dy:, dx:]
+        if flat is not None:
+            cross |= flat[:H32 - dy, :W32 - dx] | flat[dy:, dx:]
         gg = L[:H32 - dy, :W32 - dx] - L[dy:, dx:]
         gg[cross] = 0
         r.append(a[ok]); c.append(b[ok]); g.append(gg[ok])
@@ -193,7 +230,9 @@ def fix_tile(args):
     h, w = img.shape[:2]
     x0, y0 = tx * T, ty * T
     add = np.zeros_like(img)
-    for b in meta["blocks"]:  # per block: the offset's step lands exactly on the block edge
+    if REDRAWN:  # no block steps left: one smooth offset
+        add = upsample(off, x0, y0, w, h)
+    for b in ([] if REDRAWN else meta["blocks"]):  # per block: the offset's step lands exactly on the block edge
         bx, by, bw, bh = b["core"]
         ix1, iy1, ix2, iy2 = max(bx, x0), max(by, y0), min(bx + bw, x0 + w), min(by + bh, y0 + h)
         if ix1 >= ix2 or iy1 >= iy2:
@@ -220,8 +259,8 @@ def main():
     water = ndi.binary_opening((he < SEA_LEVEL + 0.6) | np.isnan(he), iterations=1)
     blk = block_map()
     seam = seams(rov, water)
-    print(f"water {water.mean():.0%}, imagery seam cells {seam.sum()}")
-    off = solve(sov, water, blk, seam)
+    print(f"water {water.mean():.0%}, imagery seam cells {seam.sum()}, block edges redrawn: {REDRAWN}")
+    off = solve(sov, water, blk, seam, edge_band() & water if REDRAWN else None)
     # fade to 0 over land: the offset is ~0 at the shore already (anchored), this only guards the 1/32 edge
     off *= (ndi.gaussian_filter(water.astype(np.float32), 1) * water)[..., None]
     np.save(OUT / "off32.npy", off.astype(np.float32)); np.save(OUT / "seams32.npy", seam)
