@@ -22,6 +22,9 @@ DEV = ROOT / "dev"
 
 # folder: (title, what it shows, date it was made)
 PAGES = {
+    "render-north": ("Render with the north rows", "The cleaned render alone, no generated images: the old 391 shots "
+                     "(with the sea fill) plus 4 new rows on top that reach Cambridge and Harvard. 47104 × 43008 px.",
+                     "2026-12-11"),
     "full_tone": ("Full run, seams redrawn", "The finished map: the seam + sea patch pass and the water tone fix, "
                   "with a swipe bar against the render and the block outlines. Same tiles as /.", "2026-12-10"),
     "full": ("Full run, first decode", "The 30 MultiDiffusion blocks as first decoded: 1–2 px zigzag on block edges, "
