@@ -44,6 +44,13 @@ def size(p):
     return f"{n / 1e9:.1f} GB" if n > 1e9 else f"{n / 1e6:.0f} MB"
 
 
+def where(n):
+    """Size of a page folder; pages whose tiles live in /map/ (the finished map) say so."""
+    if "../../map/" in (DEV / n / "index.html").read_text():
+        return f"tiles in /map/ ({size(ROOT / 'map')})"
+    return size(DEV / n)
+
+
 def cards():
     found = sorted(d.name for d in DEV.iterdir() if (d / "index.html").exists())
     rows = []
@@ -58,7 +65,7 @@ def cards():
     rows.sort(key=lambda r: (r[0], -list(PAGES).index(r[1]) if r[1] in PAGES else 0), reverse=True)
     return "\n".join(
         f'<a class="card" href="{n}/"><div class="top"><b>{html.escape(t)}</b><time>{w}</time></div>'
-        f'<p>{html.escape(d)}</p><span class="path">/dev/{n}/ · {size(DEV / n)}</span></a>' for w, n, t, d in rows)
+        f'<p>{html.escape(d)}</p><span class="path">/dev/{n}/ · {where(n)}</span></a>' for w, n, t, d in rows)
 
 
 def main():
@@ -76,7 +83,7 @@ MAP = """<!doctype html>
   :root { --bg:#0f1720; --fg:#e6edf3; --muted:#8b98a5; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.4 system-ui,sans-serif; overflow:hidden; }
   #v { position:absolute; inset:0; }
-  #hud { position:absolute; left:12px; top:12px; background:rgba(15,23,32,.85); padding:8px 12px; border-radius:8px; }
+  #hud { position:absolute; left:12px; top:56px; background:rgba(15,23,32,.85); padding:8px 12px; border-radius:8px; }
   #hud b { font-weight:600 } #hud span { color:var(--muted) } #hud a { color:var(--muted); }
 </style></head><body>
 <div id="v"></div>
