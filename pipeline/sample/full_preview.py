@@ -1,9 +1,9 @@
 """Preview of the full-map run so far: block cores (latent previews) over the full-res render, deep zoom.
 
     PYTHONPATH=. uv run --with torch --with numpy --with pillow python -m pipeline.sample.full_preview
-    ->  http://127.0.0.1:8765/full/
+    ->  http://127.0.0.1:8765/dev/full/
 
-Same OpenSeadragon viewer as the landing page (pipeline/render/preview_dzi.py, whose ../tiles.dzi is the render
+Same OpenSeadragon viewer as the landing page (pipeline/render/preview_dzi.py, whose ../render/tiles.dzi is the render
 layer); the sample sits on top with a swipe bar and opacity. Needs the finished blocks copied from scratch into data/sample/full/blocks/<id>/{core.pt,log.json}. Previews are
 1/16 scale (1 px per latent cell, linear RGB fit, see latent_preview.py). Also prints the block-to-block seam
 scores (step across the block edge / mean step on nearby lines; ~1 = invisible).
@@ -18,7 +18,7 @@ from PIL import Image
 from pipeline.sample import latent_preview as LP
 
 BASE = Path("data/sample/full")
-OUT = Path("data/preview/full")
+OUT = Path("data/preview/dev/full")
 
 
 def seam(o, pos, a0, a1, vertical):
@@ -65,7 +65,7 @@ def main():
         "__INFO__", "full-res decode" if full else f"{len(done)}/{len(meta['blocks'])} blocks, 1/16 latent preview").replace(
         "__SRC__", "'sample.dzi'" if full else "{ type: 'image', url: 'sample.webp', buildPyramid: true }")
     (OUT / "index.html").write_text(page)
-    print(f"{len(done)}/{len(meta['blocks'])} blocks -> {OUT / 'index.html'}  (http://127.0.0.1:8765/full/)")
+    print(f"{len(done)}/{len(meta['blocks'])} blocks -> {OUT / 'index.html'}  (http://127.0.0.1:8765/dev/full/)")
 
 
 PAGE = """<!doctype html>
@@ -104,7 +104,7 @@ PAGE = """<!doctype html>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
 <script>
   const $ = id => document.getElementById(id), W = __W__, BLOCKS = __BLOCKS__;
-  const v = OpenSeadragon({ id: 'v', tileSources: '../tiles.dzi', prefixUrl: 'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/images/',
+  const v = OpenSeadragon({ id: 'v', tileSources: '../render/tiles.dzi', prefixUrl: 'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/images/',
     maxZoomPixelRatio: 4, showNavigator: true, navigatorPosition: 'BOTTOM_RIGHT', visibilityRatio: 0.5, animationTime: 0.6 });
   let S = null, bx = 0.5, boxes = [];
   v.addTiledImage({ tileSource: __SRC__, x: 0, width: 1,

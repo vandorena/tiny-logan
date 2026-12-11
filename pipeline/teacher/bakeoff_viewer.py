@@ -1,7 +1,7 @@
 """Zoomable full-resolution grid of the bake-off: columns = scenes, rows = input + 6 model/style outputs.
 
     PYTHONPATH=. uv run --with pillow python -m pipeline.teacher.bakeoff_viewer [out_dir] [round_dir]
-    defaults: data/preview/bakeoff, data/teacher/bakeoff  ->  http://127.0.0.1:8765/bakeoff/
+    defaults: data/preview/dev/bakeoff, data/teacher/bakeoff  ->  http://127.0.0.1:8765/dev/bakeoff/
     Rows are every <round_dir>/out/<model>/<style>/ that exists.
 """
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "data/preview/bakeoff")
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "data/preview/dev/bakeoff")
 ROOT = Path(sys.argv[2] if len(sys.argv) > 2 else "data/teacher/bakeoff")
 F, GAP, LEFT, TOP, TILE = 1024, 24, 420, 150, 512
 NAMES = {"gemini-3-pro-image": "Nano Banana Pro", "gemini-nano-banana-2.1": "Nano Banana 2.1"}

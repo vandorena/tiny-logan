@@ -1,9 +1,8 @@
 """Swipe page for sampler output: pick an image for each side (render, MultiDiffusion, solo baseline, ...).
 
-    PYTHONPATH=. uv run --with pillow python -m pipeline.sample.pilot_viewer [region ...]   ->  http://127.0.0.1:8765/sample/
+    PYTHONPATH=. uv run --with pillow python -m pipeline.sample.pilot_viewer [region ...]   ->  http://127.0.0.1:8765/dev/sample/
 
-Reads data/sample/<region>/{render.png, out/out.png, out/solo.png}. Rebuilding the main preview wipes
-data/preview; rerun this after it.
+Reads data/sample/<region>/{render.png, out/out.png, out/solo.png}.
 """
 
 import json
@@ -11,7 +10,7 @@ import shutil
 import sys
 from pathlib import Path
 
-OUT = Path("data/preview/sample")
+OUT = Path("data/preview/dev/sample")
 IMAGES = [("render", "render.png"), ("MultiDiffusion", "out/out.png"), ("solo windows (no blending)", "out/solo.png")]
 
 PAGE = """<!doctype html>
@@ -96,7 +95,7 @@ def build(regions):
         data[r] = dict(w=meta["w"], h=meta["h"], images=imgs, info=info)
         print(f"{r}: {', '.join(imgs)}")
     (OUT / "index.html").write_text(PAGE.replace("__DATA__", json.dumps(data)))
-    print(f"-> {OUT / 'index.html'}  (http://127.0.0.1:8765/sample/)")
+    print(f"-> {OUT / 'index.html'}  (http://127.0.0.1:8765/dev/sample/)")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Sparse transparent DZI of the PASSED teacher images, aligned to the main preview canvas.
 
     PYTHONPATH=. uv run --with pillow python -m pipeline.teacher.overlay_dzi
-    -> data/preview/overlay_teacher/tiles.dzi, shown as a toggleable layer on http://127.0.0.1:8765/
+    -> data/preview/dev/render/overlay_teacher/tiles.dzi, shown as a toggleable layer on http://127.0.0.1:8765/dev/render/
 
 Rejected frames (failed checks) go to a second layer, overlay_teacher_rejected/, drawn with red borders.
 Only tiles that touch a teacher frame are written; the rest 404 and OpenSeadragon leaves them empty.
@@ -19,7 +19,7 @@ from PIL import Image
 
 TILE, SHOT = 512, 2048
 ROOT = Path("data/teacher/full")
-OUT = Path("data/preview/overlay_teacher")
+OUT = Path("data/preview/dev/render/overlay_teacher")
 shots = json.loads(Path("data/render/main/manifest.json").read_text())["manifests"][0]["shots"]
 X0, Y0 = min(s["x"] for s in shots), min(s["y"] for s in shots)
 W = max(s["x"] for s in shots) + SHOT - X0

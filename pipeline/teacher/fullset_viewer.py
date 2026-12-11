@@ -1,6 +1,6 @@
 """Zoomable review grid of the full teacher set: each cell = input | gouache output, grouped by category.
 
-    PYTHONPATH=. uv run --with pillow python -m pipeline.teacher.fullset_viewer   ->  http://127.0.0.1:8765/teacher/
+    PYTHONPATH=. uv run --with pillow python -m pipeline.teacher.fullset_viewer   ->  http://127.0.0.1:8765/dev/teacher/
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def compose():
 
 
 if __name__ == "__main__":
-    V.OUT = Path("data/preview/teacher")
+    V.OUT = Path("data/preview/dev/teacher")
     V.INDEX = V.INDEX.replace("rows = input + 6 model/style versions", "each pair = input | gouache A · red = check failed")
     V.ROOT = Path("full set")
     img = compose()

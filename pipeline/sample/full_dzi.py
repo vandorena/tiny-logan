@@ -1,10 +1,11 @@
 """Deep Zoom pyramid of the decoded full-map sample, for the full-run page (full_preview.py).
 
-    PYTHONPATH=. uv run --with pillow python -m pipeline.sample.full_dzi   ->  http://127.0.0.1:8765/full/
-    ... full_dzi data/sample/full/tiles_tone data/preview/full_tone        another tile set, its own page folder
+    PYTHONPATH=. uv run --with pillow python -m pipeline.sample.full_dzi   ->  http://127.0.0.1:8765/dev/full/
+    ... full_dzi data/sample/full/tiles_tone data/preview/map     the finished map: / and dev/full_tone show it
+    ... full_dzi <tiles dir> data/preview/dev/<name>              another tile set, with a copy of the full-run page
 
 Reads data/sample/full/tiles/t_<ty>_<tx>.png (4096 px decode tiles from multidiffusion.py, edge tiles smaller)
-and writes data/preview/full/sample.dzi + sample_files/, on the same canvas as the render's ../tiles.dzi.
+and writes data/preview/dev/full/sample.dzi + sample_files/, on the same canvas as the render's ../render/tiles.dzi.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from PIL import Image
 
 SRC = Path("data/sample/full")
 TILES = Path(sys.argv[1]) if len(sys.argv) > 1 else SRC / "tiles"
-OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("data/preview/full")
+OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("data/preview/dev/full")
 TILE, BIG, EXT = 512, 4096, "jpg"
 meta = json.loads((SRC / "blocks.json").read_text())
 W, H = meta["canvas"]["w"], meta["canvas"]["h"]
@@ -59,9 +60,9 @@ def down(args):
 
 def main():
     tiles = sorted(TILES.glob("t_*.png"))
-    if OUT != Path("data/preview/full"):  # reuse the full-run page (it points at ../tiles.dzi and sample.dzi)
+    if OUT.parent == Path("data/preview/dev") and OUT.name != "full":  # reuse the full-run page (../render/tiles.dzi + sample.dzi)
         OUT.mkdir(parents=True, exist_ok=True)
-        shutil.copy("data/preview/full/index.html", OUT / "index.html")
+        shutil.copy("data/preview/dev/full/index.html", OUT / "index.html")
     want = math.ceil(H / BIG) * math.ceil(W / BIG)
     print(f"{len(tiles)}/{want} decode tiles, canvas {W} x {H}, levels 0..{MAXL}")
     for l in range(MAXL + 1):
@@ -74,7 +75,7 @@ def main():
     (OUT / "sample.dzi").write_text(
         f'<?xml version="1.0" encoding="UTF-8"?><Image xmlns="http://schemas.microsoft.com/deepzoom/2008" '
         f'Format="{EXT}" Overlap="0" TileSize="{TILE}"><Size Width="{W}" Height="{H}"/></Image>')
-    print(f"-> {OUT / 'sample.dzi'}  (rerun full_preview.py for the page, then http://127.0.0.1:8765/full/)")
+    print(f"-> {OUT / 'sample.dzi'}  (for map/: rerun pipeline.post.site; for dev/full: full_preview.py)")
 
 
 if __name__ == "__main__":

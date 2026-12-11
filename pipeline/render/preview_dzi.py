@@ -1,7 +1,7 @@
 """Deep Zoom pyramid of the raw render, for browsing at full resolution.
 
     uv run --with pillow python -m pipeline.render.preview_dzi [render_dir] [out_dir]
-    cd data/preview && python3 -m http.server 8765   ->  http://localhost:8765
+    cd data/preview && python3 -m http.server 8765   ->  http://localhost:8765/dev/render/
 
 Reads shots only (never writes into the render dir). Missing shots show as dark grey.
 """
@@ -21,7 +21,7 @@ SHOT = 2048
 EXT = "jpg"
 
 render_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data/render/main")
-out_dir = Path(sys.argv[2] if len(sys.argv) > 2 else "data/preview")
+out_dir = Path(sys.argv[2] if len(sys.argv) > 2 else "data/preview/dev/render")
 shots = json.loads((render_dir / "manifest.json").read_text())["manifests"][0]["shots"]
 results = json.loads((render_dir / "results.json").read_text())
 X0, Y0 = min(s["x"] for s in shots), min(s["y"] for s in shots)

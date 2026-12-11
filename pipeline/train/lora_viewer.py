@@ -1,11 +1,11 @@
 """LoRA sample viewer: per held-out frame, a swipe between two (run, step) pairs, e.g. v1 vs v3 step by step.
 
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with shapely --with opencv-python-headless \
-      python -m pipeline.train.lora_viewer      ->  http://127.0.0.1:8765/lora/
+      python -m pipeline.train.lora_viewer      ->  http://127.0.0.1:8765/dev/lora/
 
 Reads every data/oscar/<run>_samples folder (v1, v2, ..., and strength_* tests; ai-toolkit names: <time>__<step:09d>_<i>.jpg,
 i = SAMPLES index). Each side picks a run (or the render / teacher) and a step; linked sides move together.
-Rerun after copying new checkpoints' samples. Rebuilding the main preview wipes data/preview; rerun this after it.
+Rerun after copying new checkpoints' samples.
 """
 
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pipeline.train.prep_lora import SAMPLES, STRENGTHS
 
-OUT = Path("data/preview/lora")
+OUT = Path("data/preview/dev/lora")
 NAME = re.compile(r"__(\d{9})_(\d+)\.jpg$")
 
 PAGE = """<!doctype html>
@@ -187,7 +187,7 @@ def build(root: Path = Path("data/oscar")):
             runs[run] = {"steps": sorted(steps), "img": img, "unit": "strength" if strength else "step"}
             print(f"{run}: steps {sorted(steps)}")
     (OUT / "index.html").write_text(PAGE.replace("__DATA__", json.dumps({"runs": runs, "frames": frames})))
-    print(f"-> {OUT / 'index.html'}  (http://127.0.0.1:8765/lora/)")
+    print(f"-> {OUT / 'index.html'}  (http://127.0.0.1:8765/dev/lora/)")
 
 
 if __name__ == "__main__":
