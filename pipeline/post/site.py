@@ -22,6 +22,9 @@ DEV = ROOT / "dev"
 
 # folder: (title, what it shows, date it was made)
 PAGES = {
+    "full-render-new": ("Full map with Cambridge", "The finished map extended 4 rows north to Cambridge and Harvard: "
+                        "a patch pass drew the new rows and re-drew the old top edge, then the water tone fix. "
+                        "Swipe bar against the render. 47104 × 43008 px.", "2026-12-11"),
     "render-north": ("Render with the north rows", "The cleaned render alone, no generated images: the old 391 shots "
                      "(with the sea fill) plus 4 new rows on top that reach Cambridge and Harvard. 47104 × 43008 px.",
                      "2026-12-11"),
