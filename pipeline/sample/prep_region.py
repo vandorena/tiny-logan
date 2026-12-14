@@ -17,6 +17,7 @@ FIDELITY + gouache + the window's own water sentence.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -32,6 +33,9 @@ WIN, STRIDE, SHIFT, SEED = 1024, 768, 384, 42
 REGIONS = {
     # inner-harbour hold-out block: Seaport piers, dense city, shoreline, open water (never trained on)
     "pilot_harbour": (-7936, -6144, 2560, 2560),
+    # style test off Boston (TL_RENDER=data/render/providence_n_clean TL_SEA=-30.8, looking north): Brown's Main Green,
+    # Thayer St, College Hill down to the Providence River and the edge of downtown
+    "pilot_brown_n": (-1792, -896, 2560, 2560),
 }
 
 
@@ -64,6 +68,11 @@ def main(name):
     height = crop_rect(x0, y0, w, h, "height", "RGBA")
     render.save(out / "render.png")
     B.FR = out / "frames"  # water_mask() reads its crops from here
+    from pipeline.geo import Camera
+    from pipeline.teacher.bakeoff_frames import SRC
+    cs = json.loads((SRC / "manifest.json").read_text())["manifests"][0]["camera"]
+    B.SEA_H = float(os.environ.get("TL_SEA", B.SEA_H))  # TL_SEA=-30.8 for the Providence River
+    B.CAM = Camera(origin=tuple(cs["origin"]), heading_deg=cs["heading_deg"], tilt_deg=cs["tilt_deg"], m_per_px=cs["m_per_px"])
     grids = []
     for g, start in enumerate((0, SHIFT)):
         wins = []

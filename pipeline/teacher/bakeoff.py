@@ -62,6 +62,10 @@ def key():
     raise SystemExit("GEMINI_API_KEY missing from .env")
 
 
+CAM = None  # geo.Camera of the render being read, when it isn't Boston's (prep_region sets it)
+SEA_H = -28.4  # ~ellipsoidal water surface (Boston Harbor); the Providence River is ~ -30.8 (TL_SEA in prep_region)
+
+
 def water_mask(meta, color=None, height=None):
     """Water in this frame from its own (cleaned, sea-clamped) height: flat surface within ~2 m of MSL.
     color (RGB) / height (RGBA) arrays can be passed instead of reading the frame files."""
@@ -74,11 +78,12 @@ def water_mask(meta, color=None, height=None):
         height = np.asarray(Image.open(FR / "height" / f"{meta['name']}.png").convert("RGBA"))
     h = dec_height(height)
     yy, xx = np.mgrid[0:meta["h"], 0:meta["w"]]
-    enu = Camera().px_to_enu(meta["x"] + xx, meta["y"] + yy, np.nan_to_num(h, nan=-28.4))
-    he = h + (enu[..., 0] ** 2 + enu[..., 1] ** 2) / (2 * 6371000)
+    cam = CAM or Camera()  # heights are ENU up from the camera origin; + origin height = ~ellipsoidal
+    enu = cam.px_to_enu(meta["x"] + xx, meta["y"] + yy, np.nan_to_num(h, nan=SEA_H - cam.origin[2]))
+    he = h + cam.origin[2] + (enu[..., 0] ** 2 + enu[..., 1] ** 2) / (2 * 6371000)
     mean = ndi.uniform_filter(np.nan_to_num(he), 15)
     sd = np.sqrt(np.maximum(ndi.uniform_filter(np.nan_to_num(he) ** 2, 15) - mean ** 2, 0))
-    w = (he > -29.2) & (he < -26.4) & (sd < 0.12)
+    w = (he > SEA_H - 0.8) & (he < SEA_H + 2.0) & (sd < 0.12)
     # ...and it must look like water: blue/teal, or dark and dull (marsh grass and dirt lots are flat too)
     import cv2 as _cv2
     if color is None:
