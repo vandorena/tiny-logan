@@ -1,10 +1,10 @@
 """Deep Zoom pyramid of the decoded full-map sample, for the full-run page (full_preview.py).
 
     PYTHONPATH=. uv run --with pillow python -m pipeline.sample.full_dzi   ->  http://127.0.0.1:8765/dev/full/
-    ... full_dzi data/sample/full/tiles_tone data/preview/map     the finished map: / and dev/full_tone show it
+    ... full_dzi data/sample/full/tiles_tone data/preview/dev/full_tone   the map before the Cambridge rows
     ... full_dzi <tiles dir> data/preview/dev/<name>              another tile set, with a copy of the full-run page
     TL_BASE=data/sample/north TL_RENDER_DZI=../render-north/tiles.dzi ... full_dzi data/sample/north/tiles_tone \
-      data/preview/dev/full-render-new                             another canvas: its size, its render, no outlines
+      data/preview/map                                             another canvas (/ and dev/full-render-new show it)
 
 Reads data/sample/full/tiles/t_<ty>_<tx>.png (4096 px decode tiles from multidiffusion.py, edge tiles smaller)
 and writes data/preview/dev/full/sample.dzi + sample_files/, on the same canvas as the render's ../render/tiles.dzi.

@@ -3,7 +3,8 @@
     PYTHONPATH=. uv run python -m pipeline.post.site
     cd data/preview && python3 -m http.server 8765   ->  http://127.0.0.1:8765/  and  /dev/
 
-- /            data/preview/index.html: the finished map (map/sample.dzi, from full_dzi on tiles_tone) alone:
+- /            data/preview/index.html: the finished map (map/sample.dzi: full_dzi on data/sample/north/tiles_tone,
+               the map with the Cambridge rows) alone:
                no buttons, mini-map or text.
 - /dev/        data/preview/dev/index.html: a card per page under dev/ (PAGES below, newest first; any other dev/*/
                page is listed too, untitled pages by folder name).
@@ -28,12 +29,12 @@ PAGES = {
                    "and scale as Boston, centred on the Main Green. 4 × 4 shots, 8192 × 8192 px.", "2026-12-13"),
     "full-render-new": ("Full map with Cambridge", "The finished map extended 4 rows north to Cambridge and Harvard: "
                         "a patch pass drew the new rows and re-drew the old top edge, then the water tone fix. "
-                        "Swipe bar against the render. 47104 × 43008 px.", "2026-12-11"),
+                        "Swipe bar against the render. 47104 × 43008 px. Same tiles as /.", "2026-12-11"),
     "render-north": ("Render with the north rows", "The cleaned render alone, no generated images: the old 391 shots "
                      "(with the sea fill) plus 4 new rows on top that reach Cambridge and Harvard. 47104 × 43008 px.",
                      "2026-12-11"),
     "full_tone": ("Full run, seams redrawn", "The finished map: the seam + sea patch pass and the water tone fix, "
-                  "with a swipe bar against the render and the block outlines. Same tiles as /.", "2026-12-10"),
+                  "with a swipe bar against the render and the block outlines. Was / until the Cambridge rows.", "2026-12-10"),
     "full": ("Full run, first decode", "The 30 MultiDiffusion blocks as first decoded: 1–2 px zigzag on block edges, "
              "per-block water tone, blotchy filler sea. Swipe bar against the render.", "2026-12-04"),
     "seafill": ("Render with sea fill", "The cleaned render after sea_fill.py replaced the flat filler sea with "
