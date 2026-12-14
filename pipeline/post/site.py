@@ -23,6 +23,9 @@ DEV = ROOT / "dev"
 
 # folder: (title, what it shows, date it was made)
 PAGES = {
+    "brown-gouache": ("Brown in gouache", "The north-facing Brown / College Hill render through the gouache LoRA in one "
+                      "MultiDiffusion region (242 windows, 39 min on one A6000), with a swipe bar against the render. "
+                      "8192 × 8192 px.", "2026-12-13"),
     "providence-north": ("Providence render, looking north", "The same Brown / College Hill render with the camera "
                          "looking north instead of west. 4 × 4 shots, 8192 × 8192 px.", "2026-12-13"),
     "providence": ("Providence render", "Brown's campus and College Hill: the cleaned 3D render alone, same camera angle "
