@@ -3,6 +3,9 @@
     uv run python -m pipeline.render.shots                 # full map grid
     uv run python -m pipeline.render.shots --headings 180,200,215,235 --m-per-px 2.0
         # one coarse preview shot per heading (cheap heading test)
+    uv run python -m pipeline.render.shots --origin 41.8262,-71.4030,20 --cols 4 --rows 4 \
+        --out data/render/providence/manifest.json
+        # another place: same angle and scale, a cols x rows grid centred on the origin (Brown's Main Green)
 """
 
 from __future__ import annotations
@@ -38,7 +41,8 @@ def camera_spec(cam: Camera) -> dict:
 
 def probes(cam: Camera) -> list[dict]:
     """Known lat/lon/h points with Python-predicted pixels; the page re-projects them to check registration."""
-    pts = [(42.3656, -71.0096, 0.0), (42.3555, -71.0565, 50.0), (42.3800, -70.9900, -20.0), (42.3400, -71.0300, 200.0)]
+    la, lo, h = cam.origin
+    pts = [(la, lo, h), (la - 0.0101, lo - 0.0469, h + 50), (la + 0.0144, lo + 0.0196, h - 20), (la - 0.0256, lo - 0.0204, h + 200)]
     out = []
     for lat, lon, h in pts:
         x, y, _ = cam.lla_to_px(lat, lon, h)
@@ -67,7 +71,20 @@ def main():
     ap.add_argument("--grow", default=None,
                     help="LEFT,RIGHT,TOP,BOTTOM shots to add around an EXISTING manifest (same camera, same grid); "
                          "never rewrites or moves existing shots")
+    ap.add_argument("--origin", default=None, help="LAT,LON,H: camera origin for another place (needs --out)")
+    ap.add_argument("--cols", type=int, default=4)
+    ap.add_argument("--rows", type=int, default=4)
     a = ap.parse_args()
+
+    if a.origin:
+        cam = Camera(origin=tuple(float(v) for v in a.origin.split(",")), m_per_px=a.m_per_px)
+        shots = [dict(id=f"{c:+04d}_{r:+04d}", x=c * SHOT, y=r * SHOT, w=SHOT, h=SHOT)
+                 for r in range(-a.rows // 2, a.rows - a.rows // 2) for c in range(-a.cols // 2, a.cols - a.cols // 2)]
+        out = Path(a.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(dict(kind="single", manifests=[dict(camera=camera_spec(cam), probes=probes(cam), shots=shots)]), indent=1))
+        print(f"wrote {out} ({len(shots)} shots, {a.cols} x {a.rows}, centred on {cam.origin})")
+        return
 
     if a.headings:
         manifests = []

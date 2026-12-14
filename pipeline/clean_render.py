@@ -8,6 +8,7 @@ Reads data/render/main (never writes there), writes data/render/clean/{color,hei
      (pixel dropped by 3.77 px per metre of height) lands on OSM apron/taxiway/runway and not on an
      OSM building or jet bridge. Inpainted with surrounding tarmac; height set to ground.
   2. Magenta pinholes (no geometry): inpainted; height from nearest valid pixel.
+A render with another camera origin (another place) gets step 2 only.
 mask/<id>.png: 0 = untouched, 1 = aircraft/vehicle removed, 2 = hole filled (x100 for visibility).
 """
 
@@ -370,7 +371,8 @@ def clean(args):
 
 
 def main():
-    shots = json.loads((SRC / "manifest.json").read_text())["manifests"][0]["shots"]
+    man = json.loads((SRC / "manifest.json").read_text())["manifests"][0]
+    shots = man["shots"]
     res = json.loads((SRC / "results.json").read_text())
     pos = {s["id"]: (s["x"], s["y"]) for s in shots if res.get(s["id"], {}).get("ok")}
     only = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--only=")), None)
@@ -379,6 +381,8 @@ def main():
     pts = np.concatenate([r for rings in paved_poly for r in rings])
     air = {sid for sid, (x, y) in pos.items()
            if ((pts[:, 0] >= x - PAD) & (pts[:, 0] < x + SHOT + PAD) & (pts[:, 1] >= y - PAD) & (pts[:, 1] < y + SHOT + PAD)).any()}
+    if tuple(man["camera"]["origin"]) != Camera().origin:  # another place (e.g. Providence): Logan's OSM doesn't apply
+        air = set()
     for d in ("color", "height", "mask"):
         (DST / d).mkdir(parents=True, exist_ok=True)
     ids = only or sorted(pos)
