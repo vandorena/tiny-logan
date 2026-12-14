@@ -36,6 +36,8 @@ REGIONS = {
     # style test off Boston (TL_RENDER=data/render/providence_n_clean TL_SEA=-30.8, looking north): Brown's Main Green,
     # Thayer St, College Hill down to the Providence River and the edge of downtown
     "pilot_brown_n": (-1792, -896, 2560, 2560),
+    # the whole north-facing Brown / College Hill render (same env as pilot_brown_n); out.png decodes in 4096 tiles
+    "brown_n": (-4096, -4096, 8192, 8192),
 }
 
 

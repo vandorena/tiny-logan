@@ -135,6 +135,23 @@ def resume(ckpt):
     return (torch.load(f"{ckpt}/latent_{done[-1]}.pt"), done[-1]) if done else (None, 0)
 
 
+def decode_region(sd, x):
+    """Decode a region latent; above TILE px, in TILE px tiles with a PAD-cell latent pad (cropped), as the full map."""
+    Hc, Wc = x.shape[-2:]
+    T = TILE // VAE
+    if max(Hc, Wc) <= T:
+        return sd.decode_to_images(x.to(sd.torch_dtype))[0]
+    img = Image.new("RGB", (Wc * VAE, Hc * VAE))
+    for ty in range(-(-Hc // T)):
+        for tx in range(-(-Wc // T)):
+            x1, y1 = max(tx * T - PAD, 0), max(ty * T - PAD, 0)
+            x2, y2 = min(tx * T + T + PAD, Wc), min(ty * T + T + PAD, Hc)
+            t = sd.decode_to_images(x[:, :, y1:y2, x1:x2].to(sd.torch_dtype))[0]
+            l, u = (tx * T - x1) * VAE, (ty * T - y1) * VAE
+            img.paste(t.crop((l, u, l + min(T, Wc - tx * T) * VAE, u + min(T, Hc - ty * T) * VAE)), (tx * TILE, ty * TILE))
+    return img
+
+
 def multidiffusion(sd, region):
     meta = json.loads(open(f"{region}/windows.json").read())
     render = Image.open(f"{region}/render.png").convert("RGB")
@@ -163,7 +180,7 @@ def multidiffusion(sd, region):
     x, timing = denoise(sd, grids, x, start, sig, weight, out)
 
     t1 = time.time()
-    sd.decode_to_images(x.to(sd.torch_dtype))[0].save(f"{out}/out.png")
+    decode_region(sd, x).save(f"{out}/out.png")
     log(f"decoded in {time.time() - t1:.0f}s -> {out}/out.png")
     info = dict(steps=steps, sigmas=sig, step_seconds=timing, windows=len(inputs), lora=os.environ.get("TL_LORA"),
                 mult=float(os.environ.get("TL_MULT", "1.5")), gpu=torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu")
