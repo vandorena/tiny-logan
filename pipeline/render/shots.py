@@ -5,7 +5,7 @@
         # one coarse preview shot per heading (cheap heading test)
     uv run python -m pipeline.render.shots --origin 41.8262,-71.4030,20 --cols 4 --rows 4 \
         --out data/render/providence/manifest.json
-        # another place: same angle and scale, a cols x rows grid centred on the origin (Brown's Main Green)
+        # another place (add --heading 0 to look north): same angle and scale, a cols x rows grid centred on the origin (Brown's Main Green)
 """
 
 from __future__ import annotations
@@ -72,12 +72,13 @@ def main():
                     help="LEFT,RIGHT,TOP,BOTTOM shots to add around an EXISTING manifest (same camera, same grid); "
                          "never rewrites or moves existing shots")
     ap.add_argument("--origin", default=None, help="LAT,LON,H: camera origin for another place (needs --out)")
+    ap.add_argument("--heading", type=float, default=270.0, help="with --origin: compass direction the camera looks")
     ap.add_argument("--cols", type=int, default=4)
     ap.add_argument("--rows", type=int, default=4)
     a = ap.parse_args()
 
     if a.origin:
-        cam = Camera(origin=tuple(float(v) for v in a.origin.split(",")), m_per_px=a.m_per_px)
+        cam = Camera(origin=tuple(float(v) for v in a.origin.split(",")), heading_deg=a.heading, m_per_px=a.m_per_px)
         shots = [dict(id=f"{c:+04d}_{r:+04d}", x=c * SHOT, y=r * SHOT, w=SHOT, h=SHOT)
                  for r in range(-a.rows // 2, a.rows - a.rows // 2) for c in range(-a.cols // 2, a.cols - a.cols // 2)]
         out = Path(a.out)
