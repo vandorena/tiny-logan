@@ -83,7 +83,12 @@ def cards():
 def main():
     dzi = (ROOT / "map" / "sample.dzi").read_text()
     w, h = (int(v) for v in re.search(r'Width="(\d+)" Height="(\d+)"', dzi).groups())
-    (ROOT / "index.html").write_text(MAP)
+    v = int((ROOT / "map" / "sample.dzi").stat().st_mtime)  # cache-buster: OSD carries ?v= onto every tile URL
+    (ROOT / "index.html").write_text(MAP.replace("map/sample.dzi", f"map/sample.dzi?v={v}"))
+    for d in DEV.iterdir():  # dev pages showing the same tiles
+        f = d / "index.html"
+        if f.exists() and "../../map/sample.dzi" in f.read_text():
+            f.write_text(re.sub(r"\.\./\.\./map/sample\.dzi(\?v=\d+)?", f"../../map/sample.dzi?v={v}", f.read_text()))
     (DEV / "index.html").write_text(INDEX.replace("__CARDS__", cards()))
     print(f"wrote {ROOT / 'index.html'} ({w} x {h}) and {DEV / 'index.html'}")
 
