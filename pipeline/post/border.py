@@ -236,11 +236,15 @@ def compose():
         gw_ = np.zeros_like(ren_lr)
         gw_[my:my + mh, mx:mx + mw] = gou_lr
         gw_ = gw_ * wm[..., None]
-        wnear = blur(gw_, 6) / np.maximum(blur(wm, 6), 1e-3)[..., None]
-        wfar = blur(gw_, 40) / np.maximum(blur(wm, 40), 1e-3)[..., None]
+        # far colour: the painted water within ~1500 px of the map's edge (what the border water meets), so the
+        # flat water does not drift to the whole map's average blue
+        edge = (sd_lr[my:my + mh, mx:mx + mw] > -1500 * F / 2) & (wm[my:my + mh, mx:mx + mw] > 0)
+        glob_ = np.median(gou_lr[edge if edge.any() else wm[my:my + mh, mx:mx + mw] > 0], axis=0)
+        # normalized blurs that fall back to glob_ where the (truncated) kernel sees no water, instead of to 0
+        nb = lambda s, eps: (blur(gw_, s) + eps * glob_) / (blur(wm, s) + eps)[..., None]
+        wnear, wfar = nb(6, 1e-3), nb(40, 1e-2)
         k = np.clip(blur(wm, 6) * 3, 0, 1)[..., None]
         loc = k * wnear + (1 - k) * wfar
-        glob_ = np.median(gou_lr[wm[my:my + mh, mx:mx + mw] > 0], axis=0)
         t = np.exp(-np.maximum(sd_lr, 0) / (1500 * F))[..., None]
         wcol = (t * loc + (1 - t) * glob_).astype(np.float32)
     noise = fbm((gh, gw), 7, [32, 12, 4])
@@ -336,6 +340,7 @@ def water_map(man, shot_at, W, H, OX, OY):
                  m_per_px=m["m_per_px"])
     gw, gh = -(-W // WQ), -(-H // WQ)
     he = np.full((gh, gw), np.nan, np.float32)
+    rgb = np.zeros((gh, gw, 3), np.uint8)
     n = SHOT * SCALE // WQ
     yy, xx = np.mgrid[0:SHOT, 0:SHOT]
     for (sx, sy), sid in shot_at.items():
@@ -344,15 +349,22 @@ def water_map(man, shot_at, W, H, OX, OY):
         e = (h + cam.origin[2] + (enu[..., 0] ** 2 + enu[..., 1] ** 2) / (2 * 6371000)).astype(np.float32)
         e = np.where(np.isnan(e), 1e4, e)   # no data = not water
         small = cv2.resize(e, (n, n), interpolation=cv2.INTER_AREA)
+        cs = cv2.resize(np.asarray(Image.open(REN / "color" / f"{sid}.png").convert("RGB")), (n, n),
+                        interpolation=cv2.INTER_AREA)
         x, y = (sx * SCALE - OX) // WQ, (sy * SCALE - OY) // WQ
         xa, ya, xb, yb = max(x, 0), max(y, 0), min(x + n, gw), min(y + n, gh)
         if xb > xa and yb > ya:
             he[ya:yb, xa:xb] = small[ya - y:yb - y, xa - x:xb - x]
+            rgb[ya:yb, xa:xb] = cs[ya - y:yb - y, xa - x:xb - x]
     he = np.nan_to_num(he, nan=1e4)
     mean = ndi.uniform_filter(he, 5)
     sd = np.sqrt(np.maximum(ndi.uniform_filter(he ** 2, 5) - mean ** 2, 0))
     # (Google's water surface sags a few m below sea level away from the shore: anything flat and low is water)
     w = (he > P["sea"] - 10) & (he < P["sea"] + 1.5) & (sd < 0.3)
+    # far out the sea surface drifts well off sea level (and differs shot to shot): flat AND clearly blue also counts
+    hsv = cv2.cvtColor(cv2.blur(rgb, (5, 5)), cv2.COLOR_RGB2HSV).astype(int)
+    blue = (hsv[..., 0] >= 90) & (hsv[..., 0] <= 125) & (hsv[..., 1] > 50) & (hsv[..., 2] > 50)
+    w |= blue & (sd < 0.5)
     w = ndi.binary_closing(ndi.binary_opening(w, iterations=2), iterations=3)
     lab, k = ndi.label(w)
     if k:
