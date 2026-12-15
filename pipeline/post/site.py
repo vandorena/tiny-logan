@@ -1,11 +1,12 @@
 """The preview site's two hand-made pages: / (the finished map) and /dev/ (index of every development page).
 
-    PYTHONPATH=. uv run python -m pipeline.post.site
+    PYTHONPATH=. uv run python -m pipeline.post.site              # / is Boston (home=bos, the default)
+    home=pvd PYTHONPATH=. uv run python -m pipeline.post.site     # / is Providence (Brown in gouache)
     cd data/preview && python3 -m http.server 8765   ->  http://127.0.0.1:8765/  and  /dev/
 
-- /            data/preview/index.html: the finished map (map/sample.dzi: full_dzi on data/sample/north/tiles_tone,
-               the map with the Cambridge rows) alone:
-               no buttons, mini-map or text.
+- /            data/preview/index.html: one finished map alone, no buttons, mini-map or text. The env var `home`
+               (lowercase: $HOME is the shell's home folder) picks it, see HOMES: bos = map/sample.dzi (full_dzi on
+               data/sample/north/tiles_tone, the map with the Cambridge rows), pvd = dev/brown-gouache/sample.dzi.
 - /dev/        data/preview/dev/index.html: a card per page under dev/ (PAGES below, newest first; any other dev/*/
                page is listed too, untitled pages by folder name).
 Every viewer script writes under data/preview/dev/<name>/; rerun this after adding one.
@@ -14,6 +15,7 @@ Every viewer script writes under data/preview/dev/<name>/; rerun this after addi
 from __future__ import annotations
 
 import html
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -83,17 +85,26 @@ def cards():
         f'<p>{html.escape(d)}</p><span class="path">/dev/{n}/ · {where(n)}</span></a>' for w, n, t, d in rows)
 
 
+# home=<key>: which map / shows (dzi under data/preview, page title)
+HOMES = {"bos": ("map/sample.dzi", "Tiny Logan"), "pvd": ("dev/brown-gouache/sample.dzi", "Tiny Providence")}
+
+
 def main():
-    dzi = (ROOT / "map" / "sample.dzi").read_text()
+    home = os.environ.get("home", "bos").lower()
+    if home not in HOMES:
+        raise SystemExit(f"home={home!r}: use one of {', '.join(HOMES)}")
+    src, title = HOMES[home]
+    dzi = (ROOT / src).read_text()
     w, h = (int(v) for v in re.search(r'Width="(\d+)" Height="(\d+)"', dzi).groups())
-    v = int((ROOT / "map" / "sample.dzi").stat().st_mtime)  # cache-buster: OSD carries ?v= onto every tile URL
-    (ROOT / "index.html").write_text(MAP.replace("map/sample.dzi", f"map/sample.dzi?v={v}"))
+    hv = int((ROOT / src).stat().st_mtime)  # cache-buster: OSD carries ?v= onto every tile URL
+    (ROOT / "index.html").write_text(MAP.replace("map/sample.dzi", f"{src}?v={hv}").replace("<title>Tiny Logan</title>", f"<title>{title}</title>"))
+    v = int((ROOT / "map" / "sample.dzi").stat().st_mtime)
     for d in DEV.iterdir():  # dev pages showing the same tiles
         f = d / "index.html"
         if f.exists() and "../../map/sample.dzi" in f.read_text():
             f.write_text(re.sub(r"\.\./\.\./map/sample\.dzi(\?v=\d+)?", f"../../map/sample.dzi?v={v}", f.read_text()))
     (DEV / "index.html").write_text(INDEX.replace("__CARDS__", cards()))
-    print(f"wrote {ROOT / 'index.html'} ({w} x {h}) and {DEV / 'index.html'}")
+    print(f"wrote {ROOT / 'index.html'} (home={home}: {src}, {w} x {h}) and {DEV / 'index.html'}")
 
 
 MAP = """<!doctype html>
