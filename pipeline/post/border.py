@@ -41,10 +41,10 @@ LEAD = np.array([70, 68, 66], np.float32)      # graphite
 PLACES = {
     "brown": dict(tiles="data/sample/brown_n/tiles", render="data/render/providence_n/manifest.json",
                   canvas=(-4096, -4096, 8192, 8192), scale=1, border=4096, f=1, page="brown-border", opts=None,
-                  sea=-30.8),
+                  sea=-30.8, reuse=["data/render/providence_n"]),
     "boston": dict(tiles="data/sample/north/tiles_tone", render="data/render/main/manifest.json",
-                   canvas=(-24576, -24576, 47104, 43008), scale=8, border=8192, f=2, page="boston-border",
-                   opts={"seaLevel": -28.4}, sea=-28.4),
+                   canvas=(-24576, -24576, 47104, 43008), scale=1, border=8192, f=2, page="boston-border",
+                   opts={"seaLevel": -28.4}, sea=-28.4, reuse=["data/render/main", "data/render/north"]),
 }
 # distances at F = 1, in map px OUTSIDE the map's edge
 C_IN, C_OUT = 250, 1500        # colour lightens 1 -> C_LIGHT with distance (no noise: a plain gradient)
@@ -62,7 +62,7 @@ NOISE_PX = 450
 LR = 32                        # map px per cell of the smooth fields
 LINE_LO, LINE_HI = 0.10, 0.35  # DoG line strength -> stroke: below LO is paper, above HI is full graphite
 T, PAD = 4096, 32              # output tile, filter margin
-WQ = 4                         # map px per cell of the water map
+WQ0 = 4                        # map px per cell of the water map (x F)
 
 
 def use(place):
@@ -95,12 +95,14 @@ def manifest():
         man["render_opts"] = P["opts"]
     (REN / "manifest.json").write_text(json.dumps(dict(kind="single", manifests=[man]), indent=1))
     reused = 0
-    if SCALE == 1 and camera_spec(cam) == src["camera"]:
-        sdir = MAP_RENDER.parent
+    rp = REN / "results.json"
+    res = json.loads(rp.read_text()) if rp.exists() else {}
+    ids = {s["id"] for s in shots}
+    for sdir in map(Path, P["reuse"] if SCALE == 1 else []):
+        if json.loads((sdir / "manifest.json").read_text())["manifests"][0]["camera"] != camera_spec(cam):
+            print(f"skip {sdir}: different camera")
+            continue
         sres = json.loads((sdir / "results.json").read_text())
-        rp = REN / "results.json"
-        res = json.loads(rp.read_text()) if rp.exists() else {}
-        ids = {s["id"] for s in shots}
         for sid, r in sres.items():
             if sid in ids and r.get("ok"):
                 for d in ("color", "height"):
@@ -110,8 +112,8 @@ def manifest():
                         dst.symlink_to(os.path.relpath(sdir / d / f"{sid}.png", dst.parent))
                 res[sid] = r
                 reused += 1
-        rp.write_text(json.dumps(res, indent=1))
-    print(f"{len(shots)} shots at {cam.m_per_px:.2f} m/px ({reused} reused from {MAP_RENDER.parent}) -> "
+    rp.write_text(json.dumps(res, indent=1))
+    print(f"{len(shots)} shots at {cam.m_per_px:.2f} m/px ({reused} reused from {P['reuse']}) -> "
           f"{REN / 'manifest.json'}")
 
 
@@ -146,6 +148,7 @@ def compose():
     W, H = MAP_W + 2 * BORDER, MAP_H + 2 * BORDER
     OX, OY = MAP_X0 - BORDER, MAP_Y0 - BORDER   # output (0, 0) in map canvas px
     water = water_map(man, shot_at, W, H, OX, OY)
+    WQ = WQ0 * F
 
     def render_rect(x, y, w, h):
         """RGB render and water mask (0/1 float) for output px [x, x+w) x [y, y+h) (may run off the canvas:
@@ -303,6 +306,7 @@ def water_map(man, shot_at, W, H, OX, OY):
     from PIL import Image
     from scipy import ndimage as ndi
 
+    WQ = WQ0 * F
     cache = REN / f"water_{WQ}.npy"
     if cache.exists():
         return np.load(cache)
@@ -335,12 +339,12 @@ def water_map(man, shot_at, W, H, OX, OY):
     lab, k = ndi.label(w)
     if k:
         sz = ndi.sum(np.ones_like(lab), lab, np.arange(1, k + 1))
-        w = np.isin(lab, np.arange(1, k + 1)[sz >= 2000])
+        w = np.isin(lab, np.arange(1, k + 1)[sz >= 2000 / F ** 2])
     # fill small holes (boats, buoys, glitches in the mesh); real islands are bigger
     hl, k = ndi.label(~w)
     if k:
         sz = ndi.sum(np.ones_like(hl), hl, np.arange(1, k + 1))
-        w |= np.isin(hl, np.arange(1, k + 1)[sz < 12000])
+        w |= np.isin(hl, np.arange(1, k + 1)[sz < 12000 / F ** 2])
     out = w.astype(np.float32)
     np.save(cache, out)
     print(f"water map {gw} x {gh}, {out.mean() * 100:.1f}% water")
