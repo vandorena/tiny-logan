@@ -44,7 +44,8 @@ PLACES = {
                   sea=-30.8, reuse=["data/render/providence_n"]),
     "boston": dict(tiles="data/sample/north/tiles_tone", render="data/render/main/manifest.json",
                    canvas=(-24576, -24576, 47104, 43008), scale=1, border=8192, f=2, page="boston-border",
-                   opts={"seaLevel": -28.4}, sea=-28.4, reuse=["data/render/main", "data/render/north"]),
+                   opts={"seaLevel": -28.4}, sea=-28.4, reuse=["data/render/main", "data/render/north"],
+                   flat_water=True),
 }
 # distances at F = 1, in map px OUTSIDE the map's edge
 C_IN, C_OUT = 250, 1500        # colour lightens 1 -> C_LIGHT with distance (no noise: a plain gradient)
@@ -169,7 +170,7 @@ def compose():
             out = cv2.resize(out, (out.shape[1] * SCALE, out.shape[0] * SCALE), interpolation=cv2.INTER_CUBIC)
         ox, oy = (OX + x) - cx0 * SCALE, (OY + y) - cy0 * SCALE
         out = out[oy:oy + h, ox:ox + w]
-        hole = (out[..., 0] > 250) & (out[..., 1] < 5) & (out[..., 2] > 250)
+        hole = (out[..., 0] > 200) & (out[..., 1] < 60) & (out[..., 2] > 200)   # incl. antialiased edges
         if hole.any():
             out = cv2.inpaint(np.ascontiguousarray(out), hole.astype(np.uint8), 5, cv2.INPAINT_TELEA)
         # water: the coarse map sampled smoothly, then a narrow threshold (a crisp but not stair-stepped shoreline)
@@ -228,6 +229,20 @@ def compose():
         woff = woff + e * left[iy][:, ix]
     else:
         woff = off
+    # flat water (flat_water places): one colour field, no render texture (the render's open sea changes colour shot
+    # to shot). The painted water's own colour near the map, easing out to the painting's median water colour.
+    wcol = None
+    if P.get("flat_water") and wm.sum() > 0:
+        gw_ = np.zeros_like(ren_lr)
+        gw_[my:my + mh, mx:mx + mw] = gou_lr
+        gw_ = gw_ * wm[..., None]
+        wnear = blur(gw_, 6) / np.maximum(blur(wm, 6), 1e-3)[..., None]
+        wfar = blur(gw_, 40) / np.maximum(blur(wm, 40), 1e-3)[..., None]
+        k = np.clip(blur(wm, 6) * 3, 0, 1)[..., None]
+        loc = k * wnear + (1 - k) * wfar
+        glob_ = np.median(gou_lr[wm[my:my + mh, mx:mx + mw] > 0], axis=0)
+        t = np.exp(-np.maximum(sd_lr, 0) / (1500 * F))[..., None]
+        wcol = (t * loc + (1 - t) * glob_).astype(np.float32)
     noise = fbm((gh, gw), 7, [32, 12, 4])
     rag = fbm((gh, gw), 9, [16, 4, 1])
     grain_seed = 11
@@ -261,6 +276,9 @@ def compose():
                 o = field(off, *rect) * (1 - wat[..., None]) + field(woff, *rect) * wat[..., None]
                 lab = cv2.cvtColor(ren, cv2.COLOR_RGB2LAB).astype(np.float32) + o
                 col = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
+                if wcol is not None:
+                    wc = cv2.cvtColor(np.clip(field(wcol, *rect), 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+                    col = col * (1 - wat[..., None]) + wc.astype(np.float32) * wat[..., None]
                 wat = wat[PAD:PAD + th, PAD:PAD + tw]
                 # pencil: DoG on the render, sharpened into strokes
                 g = cv2.cvtColor(ren, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
