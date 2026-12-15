@@ -4,7 +4,7 @@ pencil drawing, then paper.
     PYTHONPATH=. uv run --with numpy python -m pipeline.post.border manifest <place>   # border render plan
     node pipeline/render/render.mjs data/render/<place>_border/manifest.json           # local, a few s a shot
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with opencv-python-headless \
-      python -m pipeline.post.border compose <place>                     # -> data/sample/<place>_border/tiles
+      --with shapely python -m pipeline.post.border compose <place>                  # -> data/sample/<place>_border/tiles
     TL_BASE=data/sample/<place>_border ... python -m pipeline.sample.full_dzi data/sample/<place>_border/tiles \
       data/preview/dev/<page> && python -m pipeline.post.border page <place>   # -> /dev/<page>/
 <place>: brown or boston (PLACES).
@@ -15,9 +15,10 @@ Everything is local and free: one render of the border (same camera origin and a
 - right outside it: the render in colour, colour-matched to the painting (a smooth Lab offset: per neighbourhood
   inside the map, spread outward, plus the painting's own edge colour carried a short way out), so the colours run
   on from the painting. The render itself is never blurred.
-- the colour lightens with distance (a plain gradient) and stops at a crisp ragged edge, never a soft cloudy
-  fade; under and beyond it pencil lines (difference of Gaussians on the render, sharpened into strokes)
-  take over, then the drawing fades to bare paper at an irregular edge (noise ramped in from 0 at the map's edge)
+- land colour lightens with distance (a plain gradient) and stops at a crisp ragged edge, never a soft cloudy
+  fade; water (height-based mask) keeps the painted water's blue much further, so it is the one colour in the
+  drawing. Under and beyond the colour, pencil lines (difference of Gaussians on the render, sharpened into
+  strokes) take over, then the drawing fades to bare paper at an irregular edge (noise ramped in from 0 at the map's edge)
 The smooth fields (colour offset, edge noise) live on a grid of LR map px and are interpolated per tile.
 """
 
@@ -39,10 +40,11 @@ LEAD = np.array([70, 68, 66], np.float32)      # graphite
 # render options for the border render
 PLACES = {
     "brown": dict(tiles="data/sample/brown_n/tiles", render="data/render/providence_n/manifest.json",
-                  canvas=(-4096, -4096, 8192, 8192), scale=1, border=4096, f=1, page="brown-border", opts=None),
+                  canvas=(-4096, -4096, 8192, 8192), scale=1, border=4096, f=1, page="brown-border", opts=None,
+                  sea=-30.8),
     "boston": dict(tiles="data/sample/north/tiles_tone", render="data/render/main/manifest.json",
                    canvas=(-24576, -24576, 47104, 43008), scale=8, border=8192, f=2, page="boston-border",
-                   opts={"seaLevel": -28.4}),
+                   opts={"seaLevel": -28.4}, sea=-28.4),
 }
 # distances at F = 1, in map px OUTSIDE the map's edge
 C_IN, C_OUT = 250, 1500        # colour lightens 1 -> C_LIGHT with distance (no noise: a plain gradient)
@@ -50,6 +52,8 @@ C_LIGHT = 0.6
 C_CUT = 1300                   # ...then stops at a crisp, ragged edge (like paint running dry) this far out
 C_SOFT = 6                     # half-width of that edge, map px
 C_RAG = 300                    # how far the ragged edge wanders
+W_CUT = 3000                   # water keeps its colour out to here (then the same crisp ragged edge): land goes to
+                               # pencil, water stays the one colour
 L_IN, L_OUT = 0, 1100          # pencil lines 0 -> 1
 P_IN, P_OUT = 2300, 3700       # drawing 1 -> bare paper
 EDGE_PX = 300                  # the painting's own edge colour carries this far before the matched offset takes over
@@ -58,6 +62,7 @@ NOISE_PX = 450
 LR = 32                        # map px per cell of the smooth fields
 LINE_LO, LINE_HI = 0.10, 0.35  # DoG line strength -> stroke: below LO is paper, above HI is full graphite
 T, PAD = 4096, 32              # output tile, filter margin
+WQ = 4                         # map px per cell of the water map
 
 
 def use(place):
@@ -140,9 +145,11 @@ def compose():
     shot_at = {(s["x"], s["y"]): s["id"] for s in man["shots"] if res.get(s["id"], {}).get("ok")}
     W, H = MAP_W + 2 * BORDER, MAP_H + 2 * BORDER
     OX, OY = MAP_X0 - BORDER, MAP_Y0 - BORDER   # output (0, 0) in map canvas px
+    water = water_map(man, shot_at, W, H, OX, OY)
 
     def render_rect(x, y, w, h):
-        """RGB render for output px [x, x+w) x [y, y+h) (may run off the canvas: missing = magenta, filled later)."""
+        """RGB render and water mask (0/1 float) for output px [x, x+w) x [y, y+h) (may run off the canvas:
+        missing = magenta, filled later)."""
         cx0, cy0 = (OX + x) // SCALE, (OY + y) // SCALE
         cx1, cy1 = -(-(OX + x + w) // SCALE), -(-(OY + y + h) // SCALE)
         out = np.full((cy1 - cy0, cx1 - cx0, 3), (255, 0, 255), np.uint8)
@@ -162,7 +169,11 @@ def compose():
         hole = (out[..., 0] > 250) & (out[..., 1] < 5) & (out[..., 2] > 250)
         if hole.any():
             out = cv2.inpaint(np.ascontiguousarray(out), hole.astype(np.uint8), 5, cv2.INPAINT_TELEA)
-        return out
+        # water: the coarse map sampled smoothly, then a narrow threshold (a crisp but not stair-stepped shoreline)
+        mxp = ((np.arange(w, dtype=np.float32) + x + 0.5) / WQ - 0.5)[None, :].repeat(h, 0)
+        myp = ((np.arange(h, dtype=np.float32) + y + 0.5) / WQ - 0.5)[:, None].repeat(w, 1)
+        wat = cv2.remap(water, mxp, myp, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        return out, smooth(0.35, 0.65, wat).astype(np.float32)
 
     # ---- smooth fields on the LR grid
     gw, gh = -(-W // LR), -(-H // LR)
@@ -201,6 +212,19 @@ def compose():
     sd_lr = sdist((cxx + 0.5) * LR - BORDER, (cyy + 0.5) * LR - BORDER)
     e = np.exp(-np.maximum(sd_lr, 0) / (EDGE_PX * F))[..., None]
     off = off + e * left[iy][:, ix]
+    # water's own offset: painting - render over WATER cells in the map only, spread out (so the border's water
+    # is the painted water's blue, not an average with the land)
+    wat_lr = cv2.resize(water, (gw, gh), interpolation=cv2.INTER_AREA)
+    wm = (wat_lr > 0.95).astype(np.float32) * inmap
+    dw = d * wm[..., None]
+    if wm.sum() > 0:
+        wnear = blur(dw, 6) / np.maximum(blur(wm, 6), 1e-3)[..., None]
+        wfar = blur(dw, 60) / np.maximum(blur(wm, 60), 1e-3)[..., None]
+        k = np.clip(blur(wm, 6) * 3, 0, 1)[..., None]
+        woff = k * wnear + (1 - k) * wfar
+        woff = woff + e * left[iy][:, ix]
+    else:
+        woff = off
     noise = fbm((gh, gw), 7, [32, 12, 4])
     rag = fbm((gh, gw), 9, [16, 4, 1])
     grain_seed = 11
@@ -228,10 +252,13 @@ def compose():
             if inside and m.shape[0] >= th and m.shape[1] >= tw:
                 out = m[:th, :tw]   # tile wholly inside the map: the painting, as generated
             else:
-                ren = render_rect(x - PAD, y - PAD, tw + 2 * PAD, th + 2 * PAD)
-                # colour: the sharp render + the smooth colour offset
-                lab = cv2.cvtColor(ren, cv2.COLOR_RGB2LAB).astype(np.float32) + field(off, x - PAD, y - PAD, tw + 2 * PAD, th + 2 * PAD)
+                ren, wat = render_rect(x - PAD, y - PAD, tw + 2 * PAD, th + 2 * PAD)
+                # colour: the sharp render + the smooth colour offset (water's own offset on water)
+                rect = (x - PAD, y - PAD, tw + 2 * PAD, th + 2 * PAD)
+                o = field(off, *rect) * (1 - wat[..., None]) + field(woff, *rect) * wat[..., None]
+                lab = cv2.cvtColor(ren, cv2.COLOR_RGB2LAB).astype(np.float32) + o
                 col = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
+                wat = wat[PAD:PAD + th, PAD:PAD + tw]
                 # pencil: DoG on the render, sharpened into strokes
                 g = cv2.cvtColor(ren, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
                 dog = cv2.GaussianBlur(g, (0, 0), 1.0 * SCALE ** 0.5) - cv2.GaussianBlur(g, (0, 0), 2.0 * SCALE ** 0.5)
@@ -244,7 +271,10 @@ def compose():
                 sdn = sd + NOISE_PX * F * field(noise, x, y, tw, th) * np.clip(sd / (RAMP_PX * F), 0, 1)
                 # colour: a plain lightening with distance, cut off at a crisp ragged edge (no soft cloudy fade)
                 cut = sd - C_CUT * F + C_RAG * F * field(rag, x, y, tw, th)
-                c = ((1 - (1 - C_LIGHT) * smooth(C_IN * F, C_OUT * F, sd)) * (1 - smooth(-C_SOFT, C_SOFT, cut)))[..., None]
+                c_land = (1 - (1 - C_LIGHT) * smooth(C_IN * F, C_OUT * F, sd)) * (1 - smooth(-C_SOFT, C_SOFT, cut))
+                # water: full colour, no lightening, out to W_CUT, then the same crisp ragged edge
+                c_wat = 1 - smooth(-C_SOFT, C_SOFT, cut + (C_CUT - W_CUT) * F)
+                c = (c_land * (1 - wat) + c_wat * wat)[..., None]
                 lw = smooth(L_IN * F, L_OUT * F, sdn)
                 b = (1 - smooth(P_IN * F, P_OUT * F, sdn))[..., None]
                 gr = (line * lw * 0.85)[..., None]
@@ -252,7 +282,9 @@ def compose():
                 drawn = base * (1 - gr) + LEAD * gr
                 grain = cv2.resize(rng.standard_normal((th // 4 + 1, tw // 4 + 1)).astype(np.float32),
                                    (tw, th), interpolation=cv2.INTER_LINEAR)[..., None] * 2.5
-                out = np.clip(b * drawn + (1 - b) * PAPER + (1 - c) * grain, 0, 255).astype(np.uint8)
+                # coloured water is not faded to paper with the drawing: it has its own crisp edge
+                bw = np.maximum(b, c * wat[..., None])
+                out = np.clip(bw * drawn + (1 - bw) * PAPER + (1 - c) * grain, 0, 255).astype(np.uint8)
                 if inside:
                     # every generated pixel exactly as generated: pasted, never blended or drawn over
                     out[:m.shape[0], :m.shape[1]] = m[:th, :tw]
@@ -261,6 +293,58 @@ def compose():
     (OUT / "blocks.json").write_text(json.dumps(dict(canvas=dict(x0=OX, y0=OY, w=W, h=H), blocks=[])))
     print(f"-> {tiles} ({W} x {H}); then: TL_BASE={OUT} python -m pipeline.sample.full_dzi {tiles} {PAGE}; "
           f"python -m pipeline.post.border page <place>")
+
+
+def water_map(man, shot_at, W, H, OX, OY):
+    """One water mask for the whole output canvas, WQ map px per cell (float 0..1), from height alone: flat and at
+    this place's sea level (curvature-corrected, as bakeoff.water_mask), with small bits dropped. Computed once over
+    the whole canvas (per-shot masks left seams at the shot edges and missed glare-bright open water). Cached."""
+    import cv2
+    from PIL import Image
+    from scipy import ndimage as ndi
+
+    cache = REN / f"water_{WQ}.npy"
+    if cache.exists():
+        return np.load(cache)
+    from pipeline.clean_render import dec_height
+    from pipeline.geo import Camera
+
+    m = man["camera"]
+    cam = Camera(origin=tuple(m["origin"]), heading_deg=m["heading_deg"], tilt_deg=m["tilt_deg"],
+                 m_per_px=m["m_per_px"])
+    gw, gh = -(-W // WQ), -(-H // WQ)
+    he = np.full((gh, gw), np.nan, np.float32)
+    n = SHOT * SCALE // WQ
+    yy, xx = np.mgrid[0:SHOT, 0:SHOT]
+    for (sx, sy), sid in shot_at.items():
+        h = dec_height(np.asarray(Image.open(REN / "height" / f"{sid}.png").convert("RGBA")))
+        enu = cam.px_to_enu(sx + xx, sy + yy, np.nan_to_num(h, nan=P["sea"] - cam.origin[2]))
+        e = (h + cam.origin[2] + (enu[..., 0] ** 2 + enu[..., 1] ** 2) / (2 * 6371000)).astype(np.float32)
+        e = np.where(np.isnan(e), 1e4, e)   # no data = not water
+        small = cv2.resize(e, (n, n), interpolation=cv2.INTER_AREA)
+        x, y = (sx * SCALE - OX) // WQ, (sy * SCALE - OY) // WQ
+        xa, ya, xb, yb = max(x, 0), max(y, 0), min(x + n, gw), min(y + n, gh)
+        if xb > xa and yb > ya:
+            he[ya:yb, xa:xb] = small[ya - y:yb - y, xa - x:xb - x]
+    he = np.nan_to_num(he, nan=1e4)
+    mean = ndi.uniform_filter(he, 5)
+    sd = np.sqrt(np.maximum(ndi.uniform_filter(he ** 2, 5) - mean ** 2, 0))
+    # (Google's water surface sags a few m below sea level away from the shore: anything flat and low is water)
+    w = (he > P["sea"] - 10) & (he < P["sea"] + 1.5) & (sd < 0.3)
+    w = ndi.binary_closing(ndi.binary_opening(w, iterations=2), iterations=3)
+    lab, k = ndi.label(w)
+    if k:
+        sz = ndi.sum(np.ones_like(lab), lab, np.arange(1, k + 1))
+        w = np.isin(lab, np.arange(1, k + 1)[sz >= 2000])
+    # fill small holes (boats, buoys, glitches in the mesh); real islands are bigger
+    hl, k = ndi.label(~w)
+    if k:
+        sz = ndi.sum(np.ones_like(hl), hl, np.arange(1, k + 1))
+        w |= np.isin(hl, np.arange(1, k + 1)[sz < 12000])
+    out = w.astype(np.float32)
+    np.save(cache, out)
+    print(f"water map {gw} x {gh}, {out.mean() * 100:.1f}% water")
+    return out
 
 
 def sdist(px, py):
