@@ -1,6 +1,7 @@
 """Export a bare map page (e.g. dev/brown-border) as a standalone folder + zip: index.html and the tile pyramid.
 
-    python -m pipeline.post.export dev/brown-border        # -> data/export/brown-border/ and brown-border.zip
+    python -m pipeline.post.export dev/brown-border [--title Brown] [--icon path/to/icon.png]
+                                                           # -> data/export/brown-border/ and brown-border.zip
 
 No server needed: the tile source is written into the page (no request for the .dzi), so it opens straight from
 disk (file://) as well as from any static host. The only outside dependency is OpenSeadragon from cdnjs.
@@ -17,7 +18,7 @@ PREVIEW = Path("data/preview")
 EXPORT = Path("data/export")
 
 
-def main(page):
+def main(page, title=None, icon=None):
     src = PREVIEW / page
     name = Path(page).name
     out = EXPORT / name
@@ -28,16 +29,21 @@ def main(page):
     w, h = (int(v) for v in re.search(r'Width="(\d+)" Height="(\d+)"', dzi).groups())
     html = (src / "index.html").read_text()
     bg = re.search(r"background:(#[0-9a-fA-F]{6})", html)[1]
-    title = re.search(r"<title>(.*?)</title>", html)[1]
+    title = title or re.search(r"<title>(.*?)</title>", html)[1]
 
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     shutil.copytree(src / "sample_files", out / "sample_files")
+    link = ""
+    if icon:
+        icon = Path(icon)
+        shutil.copy(icon, out / f"favicon{icon.suffix}")
+        link = f'<link rel="icon" href="favicon{icon.suffix}">\n'
     (out / "index.html").write_text(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
-<style>
+{link}<style>
   html,body {{ margin:0; height:100%; background:{bg}; overflow:hidden; }}
   #v {{ position:absolute; inset:0; }}
 </style></head><body>
@@ -57,4 +63,11 @@ def main(page):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "dev/brown-border")
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("page", nargs="?", default="dev/brown-border")
+    ap.add_argument("--title")
+    ap.add_argument("--icon", help="favicon image (png, ico or svg), copied next to index.html")
+    a = ap.parse_args()
+    main(a.page, a.title, a.icon)
