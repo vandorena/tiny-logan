@@ -25,6 +25,9 @@ DEV = ROOT / "dev"
 
 # folder: (title, what it shows, date it was made)
 PAGES = {
+    "brown-border": ("Brown with a painted border", "Prototype border: the gouache map fades into a loose wash, a "
+                     "pencil underdrawing and bare paper, all from one coarse (0.92 m/px) render, so streets run "
+                     "straight through. Local filters only. 16384 × 16384 px.", "2026-12-15"),
     "brown-gouache": ("Brown in gouache", "The north-facing Brown / College Hill render through the gouache LoRA in one "
                       "MultiDiffusion region (242 windows, 39 min on one A6000), with a swipe bar against the render. "
                       "8192 × 8192 px.", "2026-12-13"),
