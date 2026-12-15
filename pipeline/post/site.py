@@ -25,6 +25,9 @@ DEV = ROOT / "dev"
 
 # folder: (title, what it shows, date it was made)
 PAGES = {
+    "boston-border": ("Boston with a painted border", "The full Boston map (with Cambridge) fading into a loose wash, a "
+                      "pencil underdrawing and bare paper, from one coarse (1.84 m/px, 16 shots) render. Local "
+                      "filters only. 63488 × 59392 px.", "2026-12-15"),
     "brown-border": ("Brown with a painted border", "Prototype border: the gouache map fades into a loose wash, a "
                      "pencil underdrawing and bare paper, all from one coarse (0.92 m/px) render, so streets run "
                      "straight through. Local filters only. 16384 × 16384 px.", "2026-12-15"),
