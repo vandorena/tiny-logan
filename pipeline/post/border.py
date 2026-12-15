@@ -1,25 +1,30 @@
-"""An "unfinished drawing" border around a finished map: the painting, untouched, then a pencil drawing, then paper.
+"""An "unfinished drawing" border around a finished map: the painting, untouched, then the render in colour, then a
+pencil drawing, then paper.
 
-    PYTHONPATH=. uv run --with numpy python -m pipeline.post.border manifest <place>   # coarse render plan
-    node pipeline/render/render.mjs data/render/<place>_border/manifest.json           # local, ~10 s a shot
+    PYTHONPATH=. uv run --with numpy python -m pipeline.post.border manifest <place>   # border render plan
+    node pipeline/render/render.mjs data/render/<place>_border/manifest.json           # local, a few s a shot
     PYTHONPATH=. uv run --with pillow --with numpy --with scipy --with opencv-python-headless \
       python -m pipeline.post.border compose <place>                     # -> data/sample/<place>_border/tiles
     TL_BASE=data/sample/<place>_border ... python -m pipeline.sample.full_dzi data/sample/<place>_border/tiles \
       data/preview/dev/<page> && python -m pipeline.post.border page <place>   # -> /dev/<page>/
 <place>: brown or boston (PLACES).
 
-Everything is local and cheap: the border comes from a COARSE render (SCALE x the map's m/px, same camera origin
-and angle, so its pixels line up with the map's exactly: map px = SCALE * coarse px) and plain image filters.
+Everything is local and free: one render of the border (same camera origin and angle as the map; SCALE x its m/px,
+1 = the map's own resolution, so its pixels line up with the map's exactly) and plain image filters, tile by tile.
 - the painting is pasted untouched: nothing is drawn over, faded or blended into a generated pixel
-- outside it: pencil only. Difference-of-Gaussians lines from the coarse render, upscaled and re-sharpened into
-  crisp strokes on warm paper with a faint grain; no colour and no tone fill (both came out as blur at this scale)
-- the drawing fades to bare paper; the fade's edge is irregular (noise ramped in from 0 at the map's edge)
+- right outside it: the render in colour, colour-matched to the painting (a smooth Lab offset: per neighbourhood
+  inside the map, spread outward, plus the painting's own edge colour carried a short way out), so the colours run
+  on from the painting. The render itself is never blurred.
+- the colour lightens with distance (a plain gradient) and stops at a crisp ragged edge, never a soft cloudy
+  fade; under and beyond it pencil lines (difference of Gaussians on the render, sharpened into strokes)
+  take over, then the drawing fades to bare paper at an irregular edge (noise ramped in from 0 at the map's edge)
+The smooth fields (colour offset, edge noise) live on a grid of LR map px and are interpolated per tile.
 """
 
 from __future__ import annotations
 
 import json
-import math
+import os
 import sys
 from pathlib import Path
 
@@ -27,22 +32,32 @@ import numpy as np
 
 SHOT = 2048
 PAPER = np.array([243, 237, 225], np.float32)  # warm off-white
-# per place: the gouache map (4096 px tiles t_<ty>_<tx>.png, edge tiles smaller), the render it was made from (for
-# the camera), the map canvas (x0, y0, w, h) in map px, SCALE (coarse render = SCALE x the map's m/px), BORDER (map
-# px of border on every side), F (every fade distance x F), the dev page, and render options for the coarse render
+LEAD = np.array([70, 68, 66], np.float32)      # graphite
+# per place: the gouache map (4096 px tiles t_<ty>_<tx>.png, edge tiles smaller), the render it was made from (its
+# camera; with scale 1 its shots are reused for the map's own area), the map canvas (x0, y0, w, h) in map px, SCALE
+# (border render = SCALE x the map's m/px), BORDER (map px on every side), F (every distance x F), the dev page,
+# render options for the border render
 PLACES = {
     "brown": dict(tiles="data/sample/brown_n/tiles", render="data/render/providence_n/manifest.json",
-                  canvas=(-4096, -4096, 8192, 8192), scale=4, border=4096, f=1, page="brown-border", opts=None),
+                  canvas=(-4096, -4096, 8192, 8192), scale=1, border=4096, f=1, page="brown-border", opts=None),
     "boston": dict(tiles="data/sample/north/tiles_tone", render="data/render/main/manifest.json",
                    canvas=(-24576, -24576, 47104, 43008), scale=8, border=8192, f=2, page="boston-border",
                    opts={"seaLevel": -28.4}),
 }
-# fades at F = 1, in map px of signed distance OUTSIDE the map's edge. The painting itself is never faded, drawn
-# over or blended: every generated pixel is pasted as generated.
-LINE_LO, LINE_HI = 0.10, 0.35  # upscaled line strength -> stroke: below LO is paper, above HI is full graphite
+# distances at F = 1, in map px OUTSIDE the map's edge
+C_IN, C_OUT = 250, 1500        # colour lightens 1 -> C_LIGHT with distance (no noise: a plain gradient)
+C_LIGHT = 0.6
+C_CUT = 1300                   # ...then stops at a crisp, ragged edge (like paint running dry) this far out
+C_SOFT = 6                     # half-width of that edge, map px
+C_RAG = 300                    # how far the ragged edge wanders
+L_IN, L_OUT = 0, 1100          # pencil lines 0 -> 1
+P_IN, P_OUT = 2300, 3700       # drawing 1 -> bare paper
+EDGE_PX = 300                  # the painting's own edge colour carries this far before the matched offset takes over
 RAMP_PX = 700                  # the edge noise grows from 0 at the map's edge to full over this distance
-P_IN, P_OUT = 2300, 3700       # pencil 1 -> paper
 NOISE_PX = 450
+LR = 32                        # map px per cell of the smooth fields
+LINE_LO, LINE_HI = 0.10, 0.35  # DoG line strength -> stroke: below LO is paper, above HI is full graphite
+T, PAD = 4096, 32              # output tile, filter margin
 
 
 def use(place):
@@ -56,22 +71,43 @@ def use(place):
 
 
 def manifest():
+    """Shots on the render's own 2048 grid (ids <col>_<row> as shots.py). At scale 1 the map render's shots are the
+    same shots: they are linked in and marked done, so only the border ring is rendered."""
     from pipeline.geo import Camera
     from pipeline.render.shots import camera_spec, probes
 
-    m = json.loads(MAP_RENDER.read_text())["manifests"][0]["camera"]
+    src = json.loads(MAP_RENDER.read_text())["manifests"][0]
+    m = src["camera"]
     cam = Camera(origin=tuple(m["origin"]), heading_deg=m["heading_deg"], tilt_deg=m["tilt_deg"],
                  m_per_px=m["m_per_px"] * SCALE)
     x0, y0 = (MAP_X0 - BORDER) // SCALE, (MAP_Y0 - BORDER) // SCALE
-    w, h = (MAP_W + 2 * BORDER) // SCALE, (MAP_H + 2 * BORDER) // SCALE
-    shots = [dict(id=f"b_{i}_{j}", x=x0 + i * SHOT, y=y0 + j * SHOT, w=SHOT, h=SHOT)
-             for j in range(-(-h // SHOT)) for i in range(-(-w // SHOT))]
+    x1, y1 = -(-(MAP_X0 + MAP_W + BORDER) // SCALE), -(-(MAP_Y0 + MAP_H + BORDER) // SCALE)
+    shots = [dict(id=f"{c:+04d}_{r:+04d}", x=c * SHOT, y=r * SHOT, w=SHOT, h=SHOT)
+             for r in range(y0 // SHOT, -(-y1 // SHOT)) for c in range(x0 // SHOT, -(-x1 // SHOT))]
     REN.mkdir(parents=True, exist_ok=True)
-    m = dict(camera=camera_spec(cam), probes=probes(cam), shots=shots)
+    man = dict(camera=camera_spec(cam), probes=probes(cam), shots=shots)
     if P["opts"]:
-        m["render_opts"] = P["opts"]
-    (REN / "manifest.json").write_text(json.dumps(dict(kind="single", manifests=[m]), indent=1))
-    print(f"{len(shots)} shots at {cam.m_per_px:.2f} m/px covering {w} x {h} coarse px -> {REN / 'manifest.json'}")
+        man["render_opts"] = P["opts"]
+    (REN / "manifest.json").write_text(json.dumps(dict(kind="single", manifests=[man]), indent=1))
+    reused = 0
+    if SCALE == 1 and camera_spec(cam) == src["camera"]:
+        sdir = MAP_RENDER.parent
+        sres = json.loads((sdir / "results.json").read_text())
+        rp = REN / "results.json"
+        res = json.loads(rp.read_text()) if rp.exists() else {}
+        ids = {s["id"] for s in shots}
+        for sid, r in sres.items():
+            if sid in ids and r.get("ok"):
+                for d in ("color", "height"):
+                    (REN / d).mkdir(exist_ok=True)
+                    dst = REN / d / f"{sid}.png"
+                    if not dst.exists():
+                        dst.symlink_to(os.path.relpath(sdir / d / f"{sid}.png", dst.parent))
+                res[sid] = r
+                reused += 1
+        rp.write_text(json.dumps(res, indent=1))
+    print(f"{len(shots)} shots at {cam.m_per_px:.2f} m/px ({reused} reused from {MAP_RENDER.parent}) -> "
+          f"{REN / 'manifest.json'}")
 
 
 def smooth(a, b, x):
@@ -101,73 +137,137 @@ def compose():
     Image.MAX_IMAGE_PIXELS = None
     man = json.loads((REN / "manifest.json").read_text())["manifests"][0]
     res = json.loads((REN / "results.json").read_text())
-    cx0, cy0 = min(s["x"] for s in man["shots"]), min(s["y"] for s in man["shots"])
-    cw, ch = -(-(MAP_W + 2 * BORDER) // SCALE), -(-(MAP_H + 2 * BORDER) // SCALE)
-    # coarse mosaic (magenta = no geometry -> inpainted)
-    ren = np.zeros((ch, cw, 3), np.uint8)
-    for s in man["shots"]:
-        if not res.get(s["id"], {}).get("ok"):
-            continue
-        im = np.asarray(Image.open(REN / "color" / f"{s['id']}.png").convert("RGB"))
-        x, y = s["x"] - cx0, s["y"] - cy0
-        hh, ww = max(0, min(SHOT, ch - y)), max(0, min(SHOT, cw - x))
-        ren[y:y + hh, x:x + ww] = im[:hh, :ww]
-    hole = ((ren[..., 0] > 250) & (ren[..., 1] < 5) & (ren[..., 2] > 250)) | (ren.max(2) == 0)
-    if hole.any():
-        ren = cv2.inpaint(ren, hole.astype(np.uint8), 5, cv2.INPAINT_TELEA)
-    print(f"coarse render {cw} x {ch}, {hole.mean() * 100:.2f}% holes filled")
+    shot_at = {(s["x"], s["y"]): s["id"] for s in man["shots"] if res.get(s["id"], {}).get("ok")}
+    W, H = MAP_W + 2 * BORDER, MAP_H + 2 * BORDER
+    OX, OY = MAP_X0 - BORDER, MAP_Y0 - BORDER   # output (0, 0) in map canvas px
 
-    # one signed distance (map px) from the map's edge, at coarse resolution. The noise that makes the outer edge
-    # irregular is ramped in from 0 at the map's edge, so the drawing meets the painting along the whole edge.
-    yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
-    px, py = (xx + 0.5) * SCALE - BORDER, (yy + 0.5) * SCALE - BORDER   # map px, map at [0, MAP_W)
-    hx, hy = MAP_W / 2, MAP_H / 2
-    qx, qy = np.abs(px - hx) - hx, np.abs(py - hy) - hy
-    sd = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0)
-    sd = sd + NOISE_PX * F * fbm((ch, cw), 7, [256, 96, 32]) * np.clip(sd / (RAMP_PX * F), 0, 1)
-    del yy, xx, qx, qy, px, py
+    def render_rect(x, y, w, h):
+        """RGB render for output px [x, x+w) x [y, y+h) (may run off the canvas: missing = magenta, filled later)."""
+        cx0, cy0 = (OX + x) // SCALE, (OY + y) // SCALE
+        cx1, cy1 = -(-(OX + x + w) // SCALE), -(-(OY + y + h) // SCALE)
+        out = np.full((cy1 - cy0, cx1 - cx0, 3), (255, 0, 255), np.uint8)
+        for sy in range(cy0 // SHOT * SHOT, cy1, SHOT):
+            for sx in range(cx0 // SHOT * SHOT, cx1, SHOT):
+                sid = shot_at.get((sx, sy))
+                if sid is None:
+                    continue
+                im = np.asarray(Image.open(REN / "color" / f"{sid}.png").convert("RGB"))
+                ax0, ay0 = max(sx, cx0), max(sy, cy0)
+                ax1, ay1 = min(sx + SHOT, cx1), min(sy + SHOT, cy1)
+                out[ay0 - cy0:ay1 - cy0, ax0 - cx0:ax1 - cx0] = im[ay0 - sy:ay1 - sy, ax0 - sx:ax1 - sx]
+        if SCALE > 1:
+            out = cv2.resize(out, (out.shape[1] * SCALE, out.shape[0] * SCALE), interpolation=cv2.INTER_CUBIC)
+        ox, oy = (OX + x) - cx0 * SCALE, (OY + y) - cy0 * SCALE
+        out = out[oy:oy + h, ox:ox + w]
+        hole = (out[..., 0] > 250) & (out[..., 1] < 5) & (out[..., 2] > 250)
+        if hole.any():
+            out = cv2.inpaint(np.ascontiguousarray(out), hole.astype(np.uint8), 5, cv2.INPAINT_TELEA)
+        return out
 
-    # pencil: DoG lines only (no tone fill, no colour: anything smooth from the coarse render reads as blur)
-    g = cv2.cvtColor(ren, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
-    g = cv2.bilateralFilter(g, 7, 0.1, 5)
-    dog = cv2.GaussianBlur(g, (0, 0), 0.9) - cv2.GaussianBlur(g, (0, 0), 1.8)
-    line = np.clip(-dog * 14, 0, 1).astype(np.float32)
-    b = (1 - smooth(P_IN * F, P_OUT * F, sd)).astype(np.float32)   # drawing -> bare paper
-    grain = (fbm((ch, cw), 11, [6, 2]) * 4).astype(np.float32)
-    del g, dog, sd, ren
-    print("pencil done")
+    # ---- smooth fields on the LR grid
+    gw, gh = -(-W // LR), -(-H // LR)
+    ren_lr = np.zeros((gh, gw, 3), np.float32)
+    for (sx, sy), sid in shot_at.items():   # each shot -> its LR cells
+        im = np.asarray(Image.open(REN / "color" / f"{sid}.png").convert("RGB"))
+        n = SHOT * SCALE // LR
+        small = cv2.resize(im, (n, n), interpolation=cv2.INTER_AREA)
+        x, y = (sx * SCALE - OX) // LR, (sy * SCALE - OY) // LR
+        xa, ya = max(x, 0), max(y, 0)
+        xb, yb = min(x + n, gw), min(y + n, gh)
+        if xb > xa and yb > ya:
+            ren_lr[ya:yb, xa:xb] = cv2.cvtColor(small, cv2.COLOR_RGB2LAB)[ya - y:yb - y, xa - x:xb - x]
+    mx, my, mw, mh = BORDER // LR, BORDER // LR, MAP_W // LR, MAP_H // LR
+    gou_lr = np.zeros((mh, mw, 3), np.uint8)
+    for p in sorted(MAP_TILES.glob("t_*.png")):
+        ty, tx = (int(v) for v in p.stem[2:].split("_"))
+        t = Image.open(p).convert("RGB")
+        t = np.asarray(t.resize((t.width // LR, t.height // LR), Image.BOX))
+        gou_lr[ty * T // LR:ty * T // LR + t.shape[0], tx * T // LR:tx * T // LR + t.shape[1]] = t
+    gou_lr = cv2.cvtColor(gou_lr, cv2.COLOR_RGB2LAB).astype(np.float32)
+    inmap = np.zeros((gh, gw), np.float32)
+    inmap[my:my + mh, mx:mx + mw] = 1
+    d = np.zeros_like(ren_lr)
+    d[my:my + mh, mx:mx + mw] = gou_lr - ren_lr[my:my + mh, mx:mx + mw]
+    blur = lambda a, s: cv2.GaussianBlur(a, (0, 0), s)
+    near = blur(d, 6) / np.maximum(blur(inmap, 6), 1e-3)[..., None]          # ~200 map px neighbourhood
+    far = blur(d, 40) / np.maximum(blur(inmap, 40), 1e-3)[..., None]          # spread far beyond the edge
+    wn = np.clip(blur(inmap, 6) * 2, 0, 1)[..., None]
+    off = wn * near + (1 - wn) * far
+    # the painting's own edge colour, carried a short way out: the leftover difference right at the edge, smoothed
+    # along it, sampled at the nearest inside cell
+    left = blur(gou_lr - (ren_lr + off)[my:my + mh, mx:mx + mw], 1.5)
+    iy, ix = np.clip(np.arange(gh) - my, 0, mh - 1), np.clip(np.arange(gw) - mx, 0, mw - 1)
+    cyy, cxx = np.mgrid[0:gh, 0:gw].astype(np.float32)
+    sd_lr = sdist((cxx + 0.5) * LR - BORDER, (cyy + 0.5) * LR - BORDER)
+    e = np.exp(-np.maximum(sd_lr, 0) / (EDGE_PX * F))[..., None]
+    off = off + e * left[iy][:, ix]
+    noise = fbm((gh, gw), 7, [32, 12, 4])
+    rag = fbm((gh, gw), 9, [16, 4, 1])
+    grain_seed = 11
+    print(f"fields {gw} x {gh} cells of {LR} px")
 
-    # full-res tiles: the lines are upsampled and then re-sharpened (a steep curve turns the soft upscaled ramp
-    # into a crisp stroke), drawn on paper; the painting is pasted over its own area untouched
+    def field(a, x, y, w, h):
+        """Bilinear sample of an LR field at output px [x, x+w) x [y, y+h)."""
+        mxp = ((np.arange(w, dtype=np.float32) + x + 0.5) / LR - 0.5)[None, :].repeat(h, 0)
+        myp = ((np.arange(h, dtype=np.float32) + y + 0.5) / LR - 0.5)[:, None].repeat(w, 1)
+        return cv2.remap(a, mxp, myp, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+    # ---- tiles
     tiles = OUT / "tiles"
     tiles.mkdir(parents=True, exist_ok=True)
-    W, H = MAP_W + 2 * BORDER, MAP_H + 2 * BORDER
-    T, CT = 4096, 4096 // SCALE
     assert BORDER % T == 0, "map tiles must line up with output tiles"
-    lead = np.array([70, 68, 66], np.float32)
-
-    def up(a, sl, th, tw, interp):
-        a = a[sl]
-        return cv2.resize(a, (a.shape[1] * SCALE, a.shape[0] * SCALE), interpolation=interp)[:th, :tw]
-
-    for ty in range(-(-H // T)):
-        for tx in range(-(-W // T)):
-            tw, th = min(T, W - tx * T), min(T, H - ty * T)
-            sl = (slice(ty * CT, ty * CT + -(-th // SCALE)), slice(tx * CT, tx * CT + -(-tw // SCALE)))
-            gr = smooth(LINE_LO, LINE_HI, up(line, sl, th, tw, cv2.INTER_CUBIC)) * 0.85 * up(b, sl, th, tw, cv2.INTER_LINEAR)
-            gr = gr[..., None]
-            out = np.clip(PAPER * (1 - gr) + lead * gr + up(grain, sl, th, tw, cv2.INTER_LINEAR)[..., None], 0, 255)
-            out = out.astype(np.uint8)
-            mp = MAP_TILES / f"t_{(ty * T - BORDER) // T:02d}_{(tx * T - BORDER) // T:02d}.png"
-            if ty * T >= BORDER and tx * T >= BORDER and mp.exists():
-                # every generated pixel exactly as generated: pasted, never blended or drawn over
-                m = np.asarray(Image.open(mp).convert("RGB"))
-                out[:m.shape[0], :m.shape[1]] = m[:th, :tw]
-            Image.fromarray(out).save(tiles / f"t_{ty:02d}_{tx:02d}.png")
-        print(f"tile row {ty + 1}/{-(-H // T)}")
-    (OUT / "blocks.json").write_text(json.dumps(dict(canvas=dict(x0=MAP_X0 - BORDER, y0=MAP_Y0 - BORDER, w=W, h=H), blocks=[])))
+    rng = np.random.default_rng(grain_seed)
+    nty, ntx = -(-H // T), -(-W // T)
+    for ty in range(nty):
+        for tx in range(ntx):
+            x, y = tx * T, ty * T
+            tw, th = min(T, W - x), min(T, H - y)
+            mp = MAP_TILES / f"t_{(y - BORDER) // T:02d}_{(x - BORDER) // T:02d}.png"
+            inside = x >= BORDER and y >= BORDER and mp.exists()
+            m = np.asarray(Image.open(mp).convert("RGB")) if inside else None
+            if inside and m.shape[0] >= th and m.shape[1] >= tw:
+                out = m[:th, :tw]   # tile wholly inside the map: the painting, as generated
+            else:
+                ren = render_rect(x - PAD, y - PAD, tw + 2 * PAD, th + 2 * PAD)
+                # colour: the sharp render + the smooth colour offset
+                lab = cv2.cvtColor(ren, cv2.COLOR_RGB2LAB).astype(np.float32) + field(off, x - PAD, y - PAD, tw + 2 * PAD, th + 2 * PAD)
+                col = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
+                # pencil: DoG on the render, sharpened into strokes
+                g = cv2.cvtColor(ren, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+                dog = cv2.GaussianBlur(g, (0, 0), 1.0 * SCALE ** 0.5) - cv2.GaussianBlur(g, (0, 0), 2.0 * SCALE ** 0.5)
+                line = smooth(LINE_LO, LINE_HI, np.clip(-dog * 14, 0, 1))
+                col, line = col[PAD:PAD + th, PAD:PAD + tw], line[PAD:PAD + th, PAD:PAD + tw]
+                # distances
+                xs = np.arange(x, x + tw, dtype=np.float32) - BORDER
+                ys = np.arange(y, y + th, dtype=np.float32) - BORDER
+                sd = sdist(xs[None, :], ys[:, None])
+                sdn = sd + NOISE_PX * F * field(noise, x, y, tw, th) * np.clip(sd / (RAMP_PX * F), 0, 1)
+                # colour: a plain lightening with distance, cut off at a crisp ragged edge (no soft cloudy fade)
+                cut = sd - C_CUT * F + C_RAG * F * field(rag, x, y, tw, th)
+                c = ((1 - (1 - C_LIGHT) * smooth(C_IN * F, C_OUT * F, sd)) * (1 - smooth(-C_SOFT, C_SOFT, cut)))[..., None]
+                lw = smooth(L_IN * F, L_OUT * F, sdn)
+                b = (1 - smooth(P_IN * F, P_OUT * F, sdn))[..., None]
+                gr = (line * lw * 0.85)[..., None]
+                base = c * col + (1 - c) * PAPER
+                drawn = base * (1 - gr) + LEAD * gr
+                grain = cv2.resize(rng.standard_normal((th // 4 + 1, tw // 4 + 1)).astype(np.float32),
+                                   (tw, th), interpolation=cv2.INTER_LINEAR)[..., None] * 2.5
+                out = np.clip(b * drawn + (1 - b) * PAPER + (1 - c) * grain, 0, 255).astype(np.uint8)
+                if inside:
+                    # every generated pixel exactly as generated: pasted, never blended or drawn over
+                    out[:m.shape[0], :m.shape[1]] = m[:th, :tw]
+            Image.fromarray(np.ascontiguousarray(out)).save(tiles / f"t_{ty:02d}_{tx:02d}.png")
+        print(f"tile row {ty + 1}/{nty}")
+    (OUT / "blocks.json").write_text(json.dumps(dict(canvas=dict(x0=OX, y0=OY, w=W, h=H), blocks=[])))
     print(f"-> {tiles} ({W} x {H}); then: TL_BASE={OUT} python -m pipeline.sample.full_dzi {tiles} {PAGE}; "
-          f"python -m pipeline.post.border page")
+          f"python -m pipeline.post.border page <place>")
+
+
+def sdist(px, py):
+    """Signed distance (map px) from the map's edge; negative inside. px, py in map px, map at [0, MAP_W) x [0, MAP_H)."""
+    hx, hy = MAP_W / 2, MAP_H / 2
+    qx, qy = np.abs(px - hx) - hx, np.abs(py - hy) - hy
+    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0)
 
 
 def page():

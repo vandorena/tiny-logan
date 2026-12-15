@@ -28,9 +28,9 @@ PAGES = {
     "boston-border": ("Boston with a painted border", "The full Boston map (with Cambridge) fading into a loose wash, a "
                       "pencil underdrawing and bare paper, from one coarse (1.84 m/px, 16 shots) render. Local "
                       "filters only. 63488 × 59392 px.", "2026-12-15"),
-    "brown-border": ("Brown with a painted border", "Prototype border: the gouache map, untouched, inside a crisp "
-                     "pencil drawing of the surrounding city that fades to bare paper, from one coarse (0.92 m/px) "
-                     "render. Local filters only. 16384 × 16384 px.", "2026-12-15"),
+    "brown-border": ("Brown with a painted border", "Prototype border: the gouache map, untouched, continued in the "
+                     "colour-matched render at full resolution, which stops at a ragged paint edge and gives way to "
+                     "a pencil drawing, then bare paper. Local render and filters only. 16384 × 16384 px.", "2026-12-15"),
     "brown-gouache": ("Brown in gouache", "The north-facing Brown / College Hill render through the gouache LoRA in one "
                       "MultiDiffusion region (242 windows, 39 min on one A6000), with a swipe bar against the render. "
                       "8192 × 8192 px.", "2026-12-13"),
