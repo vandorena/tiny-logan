@@ -126,13 +126,28 @@ def compose():
         gou[ty * 4096 // SCALE:ty * 4096 // SCALE + t.height, tx * 4096 // SCALE:tx * 4096 // SCALE + t.width] = np.asarray(t)
     bx, by = BORDER // SCALE, BORDER // SCALE
 
-    # wash: render colour-matched to the painting in Lab, then flattened
+    # wash: render colour-matched to the painting in Lab, LOCALLY: the correction is (painting - render) blurred
+    # over a neighbourhood inside the map, spread outward from the map's edge. One global shift made Boston's land
+    # teal (its painting is mostly sea); this way the wash next to the painting takes the colour of the painting
+    # right there. Computed at 1/8 of the coarse canvas, then upsampled (it is smooth anyway).
     lab = cv2.cvtColor(ren, cv2.COLOR_RGB2LAB).astype(np.float32)
-    inside = lab[by:by + gou.shape[0], bx:bx + gou.shape[1]].reshape(-1, 3)
-    glab = cv2.cvtColor(gou, cv2.COLOR_RGB2LAB).astype(np.float32).reshape(-1, 3)
-    # lightness: full mean/std match; colour: shift the mean, never stretch it (stretching made the sea purple)
-    k = np.array([glab.std(0)[0] / (inside.std(0)[0] + 1e-3), *np.minimum(glab.std(0)[1:] / (inside.std(0)[1:] + 1e-3), 1)])
-    lab = (lab - inside.mean(0)) * k + glab.mean(0)
+    gh, gw_ = gou.shape[:2]
+    gl = np.zeros_like(lab)
+    gl[by:by + gh, bx:bx + gw_] = cv2.cvtColor(gou, cv2.COLOR_RGB2LAB)
+    inmap = np.zeros(lab.shape[:2], np.float32)
+    inmap[by:by + gh, bx:bx + gw_] = 1
+    small = (lab.shape[1] // 8, lab.shape[0] // 8)
+    m8 = cv2.resize(inmap, small, interpolation=cv2.INTER_AREA)
+    m8 = (m8 > 0.99).astype(np.float32)                       # whole cells inside the map only
+    d8 = (cv2.resize(gl, small, interpolation=cv2.INTER_AREA) - cv2.resize(lab, small, interpolation=cv2.INTER_AREA)) * m8[..., None]
+    loc = lambda a, s: cv2.GaussianBlur(a, (0, 0), s)
+    near = loc(d8, 6) / np.maximum(loc(m8, 6), 1e-3)[..., None]          # ~50 coarse px neighbourhood (inside)
+    far = loc(d8, 40) / np.maximum(loc(m8, 40), 1e-3)[..., None]          # spread far beyond the edge
+    wn = np.clip(loc(m8, 6) * 2, 0, 1)[..., None]
+    corr = wn * near + (1 - wn) * far
+    corr = cv2.resize(corr, (lab.shape[1], lab.shape[0]), interpolation=cv2.INTER_CUBIC)
+    lab = lab + corr
+    del gl, corr
     matched = np.clip(lab, 0, 255).astype(np.uint8)
     flat = cv2.cvtColor(cv2.stylization(cv2.cvtColor(matched, cv2.COLOR_LAB2RGB), sigma_s=40, sigma_r=0.35),
                         cv2.COLOR_RGB2LAB).astype(np.float32)
@@ -178,7 +193,7 @@ def compose():
     T, CT = 4096, 4096 // SCALE
     assert BORDER % T == 0, "map tiles must line up with output tiles"
     big_border = np.clip(border, 0, 255).astype(np.float32)
-    del border, wash, pencil, lab, flat, soft
+    del border, wash, pencil, lab, flat, soft, ren
     for ty in range(-(-H // T)):
         for tx in range(-(-W // T)):
             tw, th = min(T, W - tx * T), min(T, H - ty * T)
