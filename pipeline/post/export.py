@@ -1,0 +1,60 @@
+"""Export a bare map page (e.g. dev/brown-border) as a standalone folder + zip: index.html and the tile pyramid.
+
+    python -m pipeline.post.export dev/brown-border        # -> data/export/brown-border/ and brown-border.zip
+
+No server needed: the tile source is written into the page (no request for the .dzi), so it opens straight from
+disk (file://) as well as from any static host. The only outside dependency is OpenSeadragon from cdnjs.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import sys
+from pathlib import Path
+
+PREVIEW = Path("data/preview")
+EXPORT = Path("data/export")
+
+
+def main(page):
+    src = PREVIEW / page
+    name = Path(page).name
+    out = EXPORT / name
+    dzi = (src / "sample.dzi").read_text()
+    fmt = re.search(r'Format="(\w+)"', dzi)[1]
+    overlap = int(re.search(r'Overlap="(\d+)"', dzi)[1])
+    tile = int(re.search(r'TileSize="(\d+)"', dzi)[1])
+    w, h = (int(v) for v in re.search(r'Width="(\d+)" Height="(\d+)"', dzi).groups())
+    html = (src / "index.html").read_text()
+    bg = re.search(r"background:(#[0-9a-fA-F]{6})", html)[1]
+    title = re.search(r"<title>(.*?)</title>", html)[1]
+
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    shutil.copytree(src / "sample_files", out / "sample_files")
+    (out / "index.html").write_text(f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<style>
+  html,body {{ margin:0; height:100%; background:{bg}; overflow:hidden; }}
+  #v {{ position:absolute; inset:0; }}
+</style></head><body>
+<div id="v"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
+<script>
+  // the deep zoom description inline, so nothing is fetched but the tiles (works from file:// too)
+  OpenSeadragon({{ id: 'v',
+    tileSources: {{ Image: {{ xmlns: 'http://schemas.microsoft.com/deepzoom/2008', Url: 'sample_files/',
+      Format: '{fmt}', Overlap: '{overlap}', TileSize: '{tile}', Size: {{ Width: '{w}', Height: '{h}' }} }} }},
+    showNavigationControl: false, showNavigator: false, maxZoomPixelRatio: 4, visibilityRatio: 0.5, animationTime: 0.6 }});
+</script></body></html>
+""")
+    z = shutil.make_archive(str(EXPORT / name), "zip", EXPORT, name)
+    n = sum(1 for _ in (out / "sample_files").rglob(f"*.{fmt}"))
+    print(f"-> {out}/index.html ({n} tiles, {w} x {h}); {z} ({Path(z).stat().st_size / 1e6:.0f} MB)")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "dev/brown-border")
