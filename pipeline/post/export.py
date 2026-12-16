@@ -1,6 +1,6 @@
 """Export a bare map page (e.g. dev/brown-border) as a standalone folder + zip: index.html and the tile pyramid.
 
-    python -m pipeline.post.export dev/brown-border [--title Brown] [--icon path/to/icon.png]
+    python -m pipeline.post.export dev/brown-border [--title Brown] [--icon path/to/icon.png] [--gtag G-XXXXXXXXXX]
                                                            # -> data/export/brown-border/ and brown-border.zip
 
 No server needed: the tile source is written into the page (no request for the .dzi), so it opens straight from
@@ -16,9 +16,17 @@ from pathlib import Path
 
 PREVIEW = Path("data/preview")
 EXPORT = Path("data/export")
+GTAG = """<script async src="https://www.googletagmanager.com/gtag/js?id={id}"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){{dataLayer.push(arguments);}}
+  gtag('js', new Date());
+  gtag('config', '{id}');
+</script>
+"""
 
 
-def main(page, title=None, icon=None):
+def main(page, title=None, icon=None, gtag=None):
     src = PREVIEW / page
     name = Path(page).name
     out = EXPORT / name
@@ -40,6 +48,8 @@ def main(page, title=None, icon=None):
         icon = Path(icon)
         shutil.copy(icon, out / f"favicon{icon.suffix}")
         link = f'<link rel="icon" href="favicon{icon.suffix}">\n'
+    if gtag:   # Google tag (gtag.js)
+        link = GTAG.format(id=gtag) + link
     (out / "index.html").write_text(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
@@ -69,5 +79,6 @@ if __name__ == "__main__":
     ap.add_argument("page", nargs="?", default="dev/brown-border")
     ap.add_argument("--title")
     ap.add_argument("--icon", help="favicon image (png, ico or svg), copied next to index.html")
+    ap.add_argument("--gtag", help="Google tag measurement id (G-...)")
     a = ap.parse_args()
-    main(a.page, a.title, a.icon)
+    main(a.page, a.title, a.icon, a.gtag)
