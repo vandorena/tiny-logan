@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boston</title>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-2TFS3TR0JK"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-2TFS3TR0JK');
+</script>
+<link rel="icon" href="favicon.png">
+<style>
+  html,body { margin:0; height:100%; background:#f3ede1; overflow:hidden; }
+  #v { position:absolute; inset:0; }
+</style></head><body>
+<div id="v"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
+<script>
+  // the deep zoom description inline, so nothing is fetched but the tiles (works from file:// too)
+  OpenSeadragon({ id: 'v',
+    tileSources: { Image: { xmlns: 'http://schemas.microsoft.com/deepzoom/2008', Url: 'sample_files/',
+      Format: 'jpg', Overlap: '0', TileSize: '512', Size: { Width: '63488', Height: '59392' } } },
+    showNavigationControl: false, showNavigator: false, maxZoomPixelRatio: 4, visibilityRatio: 0.5, animationTime: 0.6 });
+</script></body></html>
