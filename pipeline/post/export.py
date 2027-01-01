@@ -4,7 +4,7 @@
                                                            # -> data/export/brown-border/ and brown-border.zip
 
 No server needed: the tile source is written into the page (no request for the .dzi), so it opens straight from
-disk (file://) as well as from any static host. The only outside dependency is OpenSeadragon from cdnjs.
+disk (file://) as well as from any static host. The only outside dependency is OpenSeadragon from jsDelivr.
 """
 
 from __future__ import annotations
@@ -58,13 +58,14 @@ def main(page, title=None, icon=None, gtag=None):
   #v {{ position:absolute; inset:0; }}
 </style></head><body>
 <div id="v"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/openseadragon@5.0.1/build/openseadragon/openseadragon.min.js"></script>
 <script>
   // the deep zoom description inline, so nothing is fetched but the tiles (works from file:// too)
   OpenSeadragon({{ id: 'v',
     tileSources: {{ Image: {{ xmlns: 'http://schemas.microsoft.com/deepzoom/2008', Url: 'sample_files/',
       Format: '{fmt}', Overlap: '{overlap}', TileSize: '{tile}', Size: {{ Width: '{w}', Height: '{h}' }} }} }},
-    showNavigationControl: false, showNavigator: false, maxZoomPixelRatio: 4, visibilityRatio: 0.5, animationTime: 0.6 }});
+    showNavigationControl: false, showNavigator: false, maxZoomPixelRatio: 4, visibilityRatio: 0.5, animationTime: 0.6,
+    drawer: 'canvas', maxTilesPerFrame: 12, maxImageCacheCount: 1000 }});
 </script></body></html>
 """)
     z = shutil.make_archive(str(EXPORT / name), "zip", EXPORT, name)

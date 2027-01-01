@@ -14,11 +14,12 @@
   #v { position:absolute; inset:0; }
 </style></head><body>
 <div id="v"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/openseadragon@5.0.1/build/openseadragon/openseadragon.min.js"></script>
 <script>
   // the deep zoom description inline, so nothing is fetched but the tiles (works from file:// too)
   OpenSeadragon({ id: 'v',
     tileSources: { Image: { xmlns: 'http://schemas.microsoft.com/deepzoom/2008', Url: 'sample_files/',
       Format: 'jpg', Overlap: '0', TileSize: '512', Size: { Width: '16384', Height: '16384' } } },
-    showNavigationControl: false, showNavigator: false, maxZoomPixelRatio: 4, visibilityRatio: 0.5, animationTime: 0.6 });
+    showNavigationControl: false, showNavigator: false, maxZoomPixelRatio: 4, visibilityRatio: 0.5, animationTime: 0.6,
+    drawer: 'canvas', maxTilesPerFrame: 12, maxImageCacheCount: 1000 });
 </script></body></html>
